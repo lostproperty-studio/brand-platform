@@ -100,11 +100,11 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   // Text placed freely in the section joins its parts; the space before each part can be set
   const XCLS: Record<SectionText['kind'], [El['tag'], string, string]> = { label: ['p', 'gb-eb', 'Label'], heading: ['p', 'gb-h gb-xh', 'Headline'], text: ['div', 'gb-body', 'Write something…'], button: ['p', 'gi-btn-t', 'Button'] };
   const extraEl = (x: SectionText) => { if (x.kind === 'button') return <div className="gi-btn-el">{drawButton(x, edit?.extraText ? edit.extraText(x, { tag: 'p', className: 'gi-btn-t', placeholder: 'Button', multiline: false, key: `x-${x.id}` }) : undefined, edit?.isSel?.(`x-${x.id}`))}</div>; const [tag, cls, ph] = XCLS[x.kind]; const tp = st(`x-${x.id}`); const el: El = { tag, className: cls + (tp.className ? ' ' + tp.className : ''), placeholder: ph, multiline: x.kind === 'text', style: tp.style, key: `x-${x.id}` }; return edit?.extraText ? edit.extraText(x, el) : !x.text ? null : el.multiline ? <Paras text={x.text} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}>{x.text}</p>; };
-  const parts = (def: string[], map: Record<string, React.ReactNode>) => {
+  const parts = (def: string[], map: Record<string, React.ReactNode>, pick?: (p: string) => boolean) => {
     const xs = (b.extras || []).map((x) => 'x-' + x.id);
     const all = [...def, ...xs];
     const saved = (b.order || []).filter((p) => all.includes(p));
-    const nodes = [...saved, ...all.filter((p) => !saved.includes(p))].map((p) => [p, p.startsWith('x-') ? extraEl(b.extras!.find((x) => 'x-' + x.id === p)!) : map[p]] as const).filter(([, n]) => n);
+    const nodes = [...saved, ...all.filter((p) => !saved.includes(p))].filter((p) => !pick || pick(p)).map((p) => [p, p.startsWith('x-') ? extraEl(b.extras!.find((x) => 'x-' + x.id === p)!) : map[p]] as const).filter(([, n]) => n);
     const kinds = Object.fromEntries((b.extras || []).map((x) => ['x-' + x.id, x.kind]));
       const scaled = b.kind === 'statement' && !!b.ratio; // a statement locked to a shape scales its own spacing
       return nodes.map(([p, n], k) => {
@@ -135,6 +135,11 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   const eyebrow = (cls = 'gb-eb', tag: 'p' | 'span' = 'p') => txt('eyebrow', b.eyebrow, tag, cls, 'Small label');
   const heading = (cls: string) => txt('heading', b.heading, H, cls, 'Headline');
   const body = (cls = 'gb-body') => txt('body', b.body, 'div', cls, 'Write something…', true);
+  // Headline beside the content: the label, headline and introduction in a narrow column on the left, everything else
+  // (frames, pictures, colours, longer text) beside it, as in the layout library's "text +" layouts
+  const beside = (p: string) => p === 'head' || p === 'body';
+  const aside = (def: string[], map: Record<string, React.ReactNode>) => <><div className="gb-aside-txt">{parts(def, map, beside)}</div><div className="gb-aside-main">{parts(def, map, (p) => !beside(p))}</div></>;
+  const asideCls = b.aside ? ' gb-aside' : '';
   const head = edit || b.eyebrow || b.heading ? <div className="gb-head">{eyebrow()}{heading('gb-h' + (b.kind === 'cover' ? ' xl' : ''))}</div> : null;
 
   // A picture whose image was taken out stays in the editor as an empty frame, ready for a new one; clients never see it
@@ -167,13 +172,18 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
       <div className="gb-in">{parts(['head', 'body'], { head: <>{eyebrow()}{txt('heading', b.heading, 'p', 'gb-stmt-h', 'A statement')}</>, body: edit || b.body ? body('gb-body gb-stmt-sub') : null })}</div>
     </section>
   );
-  if (b.kind === 'swatches') return (
-    <section className={'gb ' + tone}>
-      {head}{body()}
-      <div className="gb-sw">{(b.swatches || []).map((s, i) => (edit ? edit.swatch(i, s) : <Swatch key={s.hex + s.name} name={s.name} hex={s.hex} note={s.note || rgb(s.hex)} ink={textOn(s.hex)} />))}{edit ? edit.addSwatch() : null}</div>
-      {media.length ? mediaEl : null}
-    </section>
-  );
+  if (b.kind === 'swatches') {
+    // Chips in a grid, or tall panels side by side (the first, the lead colour, widest)
+    const sw = <div className={'gb-sw' + (b.swatchStyle === 'panels' ? ' panels' : '')}>{(b.swatches || []).map((s, i) => (edit ? edit.swatch(i, s) : <Swatch key={i + s.hex + s.name} name={s.name} hex={s.hex} note={s.note || rgb(s.hex)} ink={textOn(s.hex)} />))}{edit ? edit.addSwatch() : null}</div>;
+    if (b.aside) return <section className={'gb gb-aside ' + tone}><div className="gb-aside-txt">{head}{body()}</div><div className="gb-aside-main">{sw}{media.length ? mediaEl : null}</div></section>;
+    return (
+      <section className={'gb ' + tone}>
+        {head}{body()}
+        {sw}
+        {media.length ? mediaEl : null}
+      </section>
+    );
+  }
   if (b.kind === 'columns' || b.kind === 'grid') {
     // Hidden frames stay in the editor (faded) but aren't shown to the client
     const items = edit ? b.items || [] : (b.items || []).filter((x) => !x.hidden);
@@ -183,8 +193,8 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     const flowCls = f.dir === 'col' ? 'col' : f.dir === 'row' || f.wrap === false || items.length <= cols ? 'row' : 'wrap';
     const itxt = (i: number, f: 'label' | 'heading' | 'body', v: string | undefined, el0: El) => { const key = `${items[i].id}.${f}`; const tp = st(key); const el = { ...el0, style: tp.style, className: tp.className ? `${el0.className} ${tp.className}` : el0.className, key }; return edit?.itemText ? edit.itemText(i, f, v, el) : !v ? null : el.multiline ? <Paras text={v} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}>{v}</p>; };
     return (
-      <section className={'gb gb-items ' + tone} style={boxVars}>
-        {parts(['head', 'body', 'items', 'media'], { head: edit || b.heading || b.eyebrow ? head : null, body: edit || b.body ? body('gb-body gb-intro') : null, media: media.length ? mediaEl : null, items: <>
+      <section className={'gb gb-items' + asideCls + ' ' + tone} style={boxVars}>
+        {(b.aside ? aside : parts)(['head', 'body', 'items', 'media'], { head: edit || b.heading || b.eyebrow ? head : null, body: edit || b.body ? body('gb-body gb-intro') : null, media: media.length ? mediaEl : null, items: <>
         <div className={'gb-' + b.kind + ' bx-' + (b.box || 'none') + (b.kind === 'columns' ? ` fl-${flowCls} fw-${f.width || 'equal'} fh-${f.height || 'fill'} ia-${f.align || 'start'}` : '')} style={{ ...(b.kind === 'columns' ? { ['--cols' as string]: String(cols), ['--gap' as string]: b.gapX !== undefined ? `${b.gapX}px` : f.gap ? GAP_COL[f.gap] : `var(--sp-box-gap, ${GAP_COL.m})` } : { ['--gcols' as string]: String(gcols), ['--row' as string]: ROW_H[b.rowH || 'm'], ['--gap' as string]: b.gapX !== undefined ? `${b.gapX}px` : b.gap ? GAP_GRID[b.gap] : `var(--sp-box-gap, ${GAP_GRID.m})` }), ...(b.gapY !== undefined ? { ['--rgap' as string]: `${b.gapY}px` } : {}), ...(b.pad !== undefined ? { ['--pad' as string]: `${b.pad}px` } : {}) }}>
           {items.map((it, i) => {
             const m = it.media && urls[it.media.path] ? it.media : undefined;
@@ -219,7 +229,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     const images = b.variant === 'images';
     const addCard = !images && edit?.addItem ? edit.addItem() : null; const sel0 = !!addCard;
     const slides = images
-      ? [...media.map(({ m, i }) => <figure key={m.path} className="gc-fig">{img(m, i, <img src={urls[m.path]} alt={m.caption || ''} loading="lazy" />)}{edit ? edit.caption(i, m.caption) : m.caption ? <figcaption>{m.caption}</figcaption> : null}</figure>), ...(edit ? [edit.addImage()] : [])]
+      ? [...media.map(({ m, i }) => <figure key={m.path || 'empty-' + i} className="gc-fig">{img(m, i, m.path ? <img src={urls[m.path]} alt={m.caption || ''} loading="lazy" /> : <div className="fr fixed fr-empty" style={{ aspectRatio: `${m.w} / ${m.h}` }}><span className="fr-ph">Drop an image here, or choose Replace</span></div>)}{edit ? edit.caption(i, m.caption) : m.caption ? <figcaption>{m.caption}</figcaption> : null}</figure>), ...(edit ? [edit.addImage()] : [])]
       : [...items.map((it, i) => {
           const m = it.media && urls[it.media.path] ? it.media : undefined;
           return <div key={it.id} data-item={edit ? i : undefined} className={'gc-card bx-' + (it.box || b.box || 'fill') + alignCls(it)} style={{ ...(b.pad !== undefined ? { padding: b.pad } : {}), ...gapVar(it) }}>
@@ -240,8 +250,8 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   }
   if (b.kind === 'spacer') return <div className={'gb-spacer' + (edit ? ' ed-spacer' : '')} style={{ height: b.size ?? 64 }} aria-hidden={!edit}>{edit ? <span>Spacer · {b.size ?? 64}px</span> : null}</div>;
   if (b.kind === 'image') return (
-    <section className={'gb gb-full ' + tone}>
-      {parts(['head', 'media', 'body'], { head: edit || b.heading ? head : null, media: mediaEl, body: edit || b.body ? body() : null })}
+    <section className={'gb gb-full' + asideCls + ' ' + tone}>
+      {(b.aside ? aside : parts)(['head', 'media', 'body'], { head: edit || b.heading ? head : null, media: mediaEl, body: edit || b.body ? body() : null })}
     </section>
   );
   if (b.kind === 'split') return (
@@ -250,10 +260,10 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
       {mediaEl}
     </section>
   );
-  const longBody = (b.body || '').length > 280 && !media.length && !b.bodyCols;
+  const longBody = (b.body || '').length > 280 && !media.length && !b.bodyCols && !b.aside;
   return (
-    <section className={'gb' + (longBody ? ' gb-two' : '') + ' ' + tone}>
-      {parts(['head', 'body', 'media'], { head, body: body(), media: b.kind === 'media' ? mediaEl : media.length ? mediaEl : null })}
+    <section className={'gb' + (longBody ? ' gb-two' : '') + asideCls + ' ' + tone}>
+      {(b.aside ? aside : parts)(['head', 'body', 'media'], { head, body: body(), media: b.kind === 'media' ? mediaEl : media.length ? mediaEl : null })}
     </section>
   );
 }

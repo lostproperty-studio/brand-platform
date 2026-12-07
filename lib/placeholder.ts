@@ -20,6 +20,6 @@ export function isPlaceholder(text: string | undefined | null): boolean {
   if (!text) return false;
   const t = norm(text);
   if (!t) return false;
-  return DEFAULTS.has(t) || /lorem ipsum|dolor sit amet/.test(t) || /^\[[^\]]*\]$/.test(t) || /^(tbc|tbd|tk|xxx+|todo|to come|coming soon|placeholder)$/.test(t);
+  return DEFAULTS.has(t) || / goes here$/.test(t) || /lorem ipsum|dolor sit amet/.test(t) || /^\[[^\]]*\]$/.test(t) || /^(tbc|tbd|tk|xxx+|todo|to come|coming soon|placeholder)$/.test(t);
 }
 

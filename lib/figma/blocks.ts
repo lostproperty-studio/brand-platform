@@ -12,7 +12,11 @@ export type FNode = {
 
 /** The layout a section was made with, chosen like a slide layout (the editor's name for it; the kind and its
  *  settings are what render) */
-export type SectionLayout = 'cols2' | 'cols3' | 'cols4' | 'carousel' | 'bento' | 'image' | 'split' | 'statement';
+export type SectionLayout = 'cols2' | 'cols3' | 'cols4' | 'carousel' | 'bento' | 'image' | 'split' | 'statement'
+  // The layout library (Lost Property's guidelines template, _layout library): headline and text, text beside content,
+  // columns of pictures or text frames, and image carousels
+  | 'headline' | 'text' | 'aside-long' | 'aside-table' | 'aside-image' | 'aside-pair' | 'aside-colours'
+  | 'pics2' | 'pics3' | 'caps2' | 'caps3' | 'slides' | 'slides-captions';
 /** Text added anywhere in a section (not inside a box): a label, a headline or a paragraph, placed among its parts */
 export type SectionText = { id: string; kind: 'label' | 'heading' | 'text' | 'button'; text: string;
   /** A button in the section: where it goes, a new tab, its style and colour */ href?: string; newTab?: boolean; variant?: 'primary' | 'link'; colour?: string };
@@ -101,6 +105,10 @@ export type Block = {
   /** Carousel: cards of hero text (from items) or images to click through (from media) */
   variant?: 'cards' | 'images';
   layout?: SectionLayout;
+  /** The label, headline and introduction sit in a narrow column beside the rest of the section, not above it */
+  aside?: boolean;
+  /** Colours as chips in a grid (default) or as tall panels side by side, the first one widest */
+  swatchStyle?: 'chips' | 'panels';
   /** Text placed freely in the section, among its parts (ordered with them in `order` as 'x-<id>') */
   extras?: SectionText[];
   /** Space before a part, in pixels (part key: 'body', 'items', 'media', 'x-<id>'); the default is 20 */

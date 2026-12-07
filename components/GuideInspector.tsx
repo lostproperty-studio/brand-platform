@@ -296,6 +296,8 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
           <Row label="Width" hint="Full width runs edge to edge in the client portal"><Seg value={b.full ? 'full' : 'page'} opts={[['page', 'Page'], ['full', 'Full width']]} set={(v) => set({ full: v === 'full' })} label="Width" /></Row>
           <Row label="Shape" hint="Locks the slide to a shape so it doesn’t stretch with the screen. Text scales with it."><select className="dp-select" value={b.ratio || 'auto'} onChange={(e) => set({ ratio: e.target.value === 'auto' ? undefined : (e.target.value as Block['ratio']) })} aria-label="Shape">{[['auto', 'Auto: hugs the text'], ['16:9', '16:9 Widescreen'], ['21:9', '21:9 Cinema'], ['3:2', '3:2'], ['4:3', '4:3'], ['1:1', '1:1 Square']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Row>
         </> : null}
+        {['text', 'media', 'image', 'columns', 'grid', 'swatches'].includes(b.kind) ? <Row label="Headline" hint="Beside: the headline and introduction sit in a narrow column to the left of the rest"><Seg value={b.aside ? 'beside' : 'above'} opts={[['above', 'Above'], ['beside', 'Beside']]} set={(v) => set({ aside: v === 'beside' || undefined })} label="Where the headline sits" /></Row> : null}
+        {b.kind === 'swatches' ? <Row label="Colours"><Seg value={b.swatchStyle || 'chips'} opts={[['chips', 'Chips'], ['panels', 'Panels']]} set={(v) => set({ swatchStyle: v === 'panels' ? v : undefined })} label="Colour style" /></Row> : null}
       </Sec>
 
       {itemish && b.variant !== 'images' ? <Sec title="Spacing">

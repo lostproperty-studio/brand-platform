@@ -322,6 +322,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .gb-sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
 .gb-swc { aspect-ratio: 4 / 5; border-radius: 4px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; font-size: 12px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
 .gb-swn { font-family: var(--pt-display); font-size: 20px; line-height: 1.1; }
+.gb-sw.panels { display: flex; gap: 3px; min-height: clamp(280px, 40vw, 560px); }
+.gb-sw.panels > .gb-swc { flex: 1 1 0; aspect-ratio: auto; border-radius: 0; min-width: 0; }
+.gb-sw.panels > .gb-swc:first-child { flex-grow: 4; }
+.gb-sw.panels > .ve-add { flex: 0 0 64px; }
+/* Headline beside the content (the layout library's "text +" layouts): a quarter for the words, the rest for the content */
+.gb-aside, .gb.gb-aside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.83fr); column-gap: clamp(24px, 3.4vw, 48px); align-items: start; }
+.gb.gb-aside > .gb-aside-txt, .gb.gb-aside > .gb-aside-main { display: flex; flex-direction: column; gap: inherit; min-width: 0; row-gap: 18px; }
+.gb-aside > .gb-aside-txt .gb-h { font-size: 18px; line-height: 1.2; font-weight: 600; }
+.gb-aside > .gb-aside-main:empty { display: none; }
+@media (max-width: 760px) { .gb-aside, .gb.gb-aside { grid-template-columns: 1fr; row-gap: 20px; } }
 .gb-orig { margin: 0; }
 .gb-orig img { width: 100%; height: auto; display: block; border-radius: 4px; }
 .pt-blocks { display: flex; flex-direction: column; gap: clamp(48px, 10vw, 128px); }

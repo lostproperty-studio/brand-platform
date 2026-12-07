@@ -112,7 +112,7 @@ const caseCss = (c?: TextCase) => (c === 'upper' ? 'uppercase' : c === 'lower' |
 const WHERE: Record<TypeId, string[]> = {
   h1: ['.pt-chhead .pt-display', '.gb-h.xl', '.gb-div-h', '.gb-stmt-h', '.gb-cover .gb-h'],
   h2: ['.gb-h'], h3: ['.gc-h', '.gb-xh'], h4: ['.gi-h'],
-  h5: ['.pt-chhead .pt-lede', '.gb-body.lg', '.gb-stmt-sub'], h6: ['.gi-label'],
+  h5: ['.pt-chhead .pt-lede', '.gb-body.lg', '.gb-stmt-sub'], h6: ['.gi-label', '.gb-aside > .gb-aside-txt .gb-h'],
   body: ['.gb-body', '.gi-body', '.gc-body'], caption: ['.gb-eb', '.gc-label', '.gb-cap', '.gb-div-n', '.gb-fig figcaption']
 };
 

@@ -1,6 +1,6 @@
 import { answer, FORM_KEYS, type BrandForm, type FormKey } from '@/lib/brandForm';
 import { figma } from '@/lib/figma/scan';
-import type { Block, BlockItem, BlockKind, BlockMedia, BoxAlign, BoxStyle, FNode, FrameLook, ItemEl } from '@/lib/figma/blocks';
+import type { Block, BlockItem, BlockKind, BlockMedia, BoxAlign, BoxStyle, FNode, FrameLook, ItemEl, SectionLayout } from '@/lib/figma/blocks';
 import { SPACE_STEPS } from '@/lib/guideSystem';
 
 // Reads a Figma file made from the Lost Property guidelines template (Cover · Read me · Assets · Guidelines ·
@@ -308,9 +308,49 @@ function cardLayout(it: N, media: (img: N) => BlockMedia | undefined): Pick<Bloc
 // ── Guideline frames to blocks, by layout name
 const LAYOUT: [RegExp, BlockKind][] = [[/^carousel/, 'carousel'], [/^headline/, 'divider'], [/^text\s*\+\s*image/, 'split'], [/^text/, 'text'], [/^columns?/, 'columns'], [/^grid/, 'grid'], [/^statement/, 'statement'], [/^images/, 'media'], [/^image/, 'image']];
 
+// The layout library's "text + …" frames: words in a narrow column on the left, the rest beside them.
+// Their text layers needn't be named: the first text in the left column is the headline, the rest the introduction.
+const ASIDE: [RegExp, BlockKind, SectionLayout][] = [[/^text\s*\+\s*long/, 'text', 'aside-long'], [/^text\s*\+\s*(principles|table)/, 'grid', 'aside-table'], [/^text\s*\+\s*(side|two|pair)/, 'media', 'aside-pair'], [/^text\s*\+\s*colou?r/, 'swatches', 'aside-colours'], [/^text\s*\+\s*image/, 'image', 'aside-image']];
+const texts = (n: N) => findAll(n, (x) => x.type === 'TEXT' && !!text(x)).sort(byPos);
+
+function asideBlock(f: N, kind: BlockKind, layout: SectionLayout, toMedia: (img: N) => BlockMedia | undefined): Block | null {
+  const row = (f.children || []).find((c) => visible(c) && /^_row$/i.test(c.name.trim())) || f;
+  const cols = (row.children || []).filter((c) => visible(c) && !isNote(c)).sort((a, b) => box(a).x - box(b).x);
+  if (cols.length < 2) return null;
+  const [left, right] = [cols[0], cols.slice(1)];
+  const t = texts(left).map(text) as string[];
+  const b: Block = { id: f.id, source: f.id, kind, layout, aside: true, heading: named(left, 'headline') || t[0], body: named(left, 'body') || t.slice(1).join('\n\n') || undefined, media: [] };
+  const rt = (n: N) => texts(n).map(text) as string[];
+  if (kind === 'text') { const words = right.flatMap(rt); return { ...b, extras: words.length ? [{ id: f.id + '-x', kind: 'text', text: words.join('\n\n') }] : undefined }; }
+  if (kind === 'grid') {
+    // Cells: the frames that hold their words directly
+    const cells = right.flatMap((r) => findAll(r, (x) => x.type !== 'TEXT' && (x.children || []).some((c) => c.type === 'TEXT' && visible(c)))).sort(byPos);
+    const items: BlockItem[] = cells.map((c) => { const w = rt(c); return { id: c.id, label: w[0], heading: w.slice(1).join('\n') || undefined, w: 1, h: 2 }; }).filter((i) => i.label || i.heading);
+    const across = Math.max(1, Math.min(6, cells.filter((c) => Math.abs(box(c).y - box(cells[0]).y) < 2).length));
+    return items.length ? { ...b, items, gridCols: across, rowH: 'l', box: 'fill', gapX: 4, gapY: 4 } : null;
+  }
+  if (kind === 'swatches') {
+    const panels = right.flatMap((r) => (r.children || []).filter((c) => visible(c) && !isNote(c) && solid(c)).length ? (r.children || []).filter((c) => visible(c) && !isNote(c) && solid(c)) : solid(r) ? [r] : []).sort((a, b) => box(a).x - box(b).x);
+    const swatches = panels.map((pn) => { const w = rt(pn); const hex = w.find((x) => /^#[0-9a-f]{6}$/i.test(x))?.toUpperCase() || solid(pn)!; return { name: w[0] && !/^#/.test(w[0]) ? w[0] : hex, hex }; });
+    return swatches.length ? { ...b, swatchStyle: 'panels', swatches } : null;
+  }
+  const ms = right.flatMap((r) => { const ps = findAll(r, isPicSlot).sort(byPos); return ps.length ? ps : isPicSlot(r) || hasImage(r) || /^image$/i.test(r.name.trim()) ? [r] : []; }).map(toMedia).filter(Boolean) as BlockMedia[];
+  if (!ms.length && !b.heading) return null;
+  return { ...b, kind: kind === 'image' && ms.length > 1 ? 'media' : kind, media: ms, cols: kind === 'media' || ms.length > 1 ? Math.min(4, Math.max(2, ms.length)) : undefined };
+}
+
 export function frameToTemplateBlock(f: N, media: (nodeId: string) => BlockMedia | undefined): Block | null {
-  const [layoutName, style] = f.name.toLowerCase().split('·').map((s) => s.trim());
-  const kind = LAYOUT.find(([re]) => re.test(layoutName))?.[1];
+  const [layoutName0, style0] = f.name.toLowerCase().split('·').map((s) => s.trim());
+  // The layout library names its frames with dashes: "columns-3-text boxes", "carousel-cards", "image+caption"
+  const layoutName = layoutName0.replace(/^(columns?|carousel|bento)-/, '$1 ');
+  const style = [style0, /text boxes|bento|cards/.test(layoutName) ? 'fill' : ''].filter(Boolean).join(' ');
+  const asideRule = ASIDE.find(([re]) => re.test(layoutName));
+  if (asideRule) {
+    const toM = (img: N) => { const m = media(img.id); return m ? { ...m, caption: text(find(img, 'caption')) || m.caption } : undefined; };
+    const ab = asideBlock(f, asideRule[1], asideRule[2], toM);
+    if (ab || asideRule[1] !== 'image') return ab;
+  }
+  const kind = /^columns? \d-images?-captions?/.test(layoutName) ? 'media' as BlockKind : /^bento/.test(layoutName) ? 'grid' as BlockKind : LAYOUT.find(([re]) => re.test(layoutName))?.[1];
   if (!kind) return null;
   const boxStyle: BoxStyle = /corners?/.test(style || '') ? 'corners' : /outline/.test(style || '') ? 'outline' : /fill/.test(style || '') ? 'fill' : 'none';
   const pics = (root: N, stop: boolean) => findAll(root, isPicSlot, stop).sort(byPos);
@@ -325,7 +365,14 @@ export function frameToTemplateBlock(f: N, media: (nodeId: string) => BlockMedia
     const l = cardLayout(it, toMedia);
     return l ? { ...l, media: undefined } : {};
   };
-  const b: Block = { id: f.id, source: f.id, kind, eyebrow: named(f, 'label', true), heading: named(f, 'headline', true), body: named(f, 'body', true), media: [] };
+  // Unnamed words set under the pictures (the layout library's "Caption description") describe them
+  const under = (): string | undefined => {
+    const ps = pics(f, true); if (!ps.length) return undefined;
+    const bottom = Math.max(...ps.map((p) => box(p).y + box(p).height));
+    const ws = texts(f).filter((t) => box(t).y >= bottom && !(kind === 'image' ? /^(caption|label|headline|body)$/i : /^(label|headline|body)$/i).test(t.name.trim()) && !ps.some((p) => findAll(p, () => true).some((x) => x.id === t.id)));
+    return ws.map(text).join('\n') || undefined;
+  };
+  const b: Block = { id: f.id, source: f.id, kind, eyebrow: named(f, 'label', true), heading: named(f, 'headline', true), body: named(f, 'body', true) || (kind === 'image' || kind === 'carousel' ? under() : undefined), media: [] };
   if (kind === 'divider') return { id: f.id, source: f.id, kind, heading: b.heading || b.eyebrow };
   if (kind === 'statement') { const bg = solid(f); return { ...b, bg: bg && bg !== '#FFFFFF' ? bg : undefined }; }
   if (kind === 'carousel') {

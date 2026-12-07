@@ -52,7 +52,7 @@ export type ItemOv = { w?: number | null; h?: number | null; align?: BlockItem['
 /** A change to one of the section's pictures, by its stored path */
 export type MediaOv = { look?: FrameLook; hidden?: boolean };
 /** The section-level settings a PDF can change: layout and formatting, never words or pictures */
-export const SECTION_KEYS = ['kind', 'layout', 'cols', 'side', 'textAlign', 'box', 'flow', 'gridCols', 'rowH', 'gap', 'gapX', 'gapY', 'pad', 'boxAlign', 'boxGap', 'boxBg', 'order', 'variant', 'ratio', 'full', 'headSize', 'bodySize', 'bodyCols', 'align', 'bg', 'ink', 'gapBefore'] as const;
+export const SECTION_KEYS = ['kind', 'layout', 'cols', 'side', 'textAlign', 'box', 'flow', 'gridCols', 'rowH', 'gap', 'gapX', 'gapY', 'pad', 'boxAlign', 'boxGap', 'boxBg', 'order', 'variant', 'ratio', 'full', 'headSize', 'bodySize', 'bodyCols', 'align', 'bg', 'ink', 'gapBefore', 'aside', 'swatchStyle'] as const;
 type SectionKey = typeof SECTION_KEYS[number];
 /** A slide's changes to its section, merged over the guide's section when it's drawn */
 export type BlockOv = { [K in SectionKey]?: Block[K] | null } & {
@@ -73,10 +73,14 @@ export type SlideOverrides = Partial<Look> & {
   /** Older saves */ layout?: OldLayout; media?: Span; up?: number;
 };
 export type PdfSettings = {
+  /** 2: the layout library's slides (the Figma PDF layouts): a 22-column grid with 5px gutters, headers from the top
+   *  margin, type at the guide's own sizes, and each kind of section laid out as designed. Older saves keep the first
+   *  design until the studio chooses the new grid. */
+  v?: 2;
   /** Space around the content on every slide, in pixels of a 1920×1080 slide */
   margins: { top: number; right: number; bottom: number; left: number };
-  /** Columns between the margins and the gutter between them */
-  grid: { cols: number; gutter: number };
+  /** Columns between the margins and the gutter between them; rows (shown on the grid) share the gutter */
+  grid: { cols: number; gutter: number; rows?: number };
   /** The lines section bodies and dividers hang from, in pixels down the slide */
   hang: { content: number; divider: number };
   /** The space between a section's header (label, headline, introduction) and the hang line under it */
@@ -99,6 +103,20 @@ export type PdfSettings = {
   /** Chapters and sections left out of the PDF */
   skip?: string[];
 };
+
+type GridDefaults = Pick<PdfSettings, 'margins' | 'grid' | 'hang' | 'headerGap' | 'scale'>;
+const GRID_V1: GridDefaults = { margins: { top: 96, right: 120, bottom: 96, left: 120 }, grid: { cols: 12, gutter: 32 }, hang: { content: 312, divider: 624 }, headerGap: 56, scale: 1.6 };
+/** The layout library's PDF grid: 24 columns and 13 rows with a 10px edge and 5px gutters, the content set one column
+ *  and one row in. Here the outer column and row are the margins, so it reads as 22 columns by 11 rows; the body hangs
+ *  from the top of the fourth row. */
+export const GRID_V2: GridDefaults = { margins: { top: 92, right: 89, bottom: 92, left: 89 }, grid: { cols: 22, gutter: 5, rows: 11 }, hang: { content: 338, divider: 583 }, headerGap: 32, scale: 1 };
+/** The settings moved onto the new grid: the grid, margins, hang lines and scale, with type at the guide's own sizes.
+ *  Each slide's columns are cleared, since they were drawn for the old grid. */
+export function toV2(cfg: PdfSettings): PdfSettings {
+  const slides = Object.fromEntries(Object.entries(cfg.slides).map(([k, v]) => { const { head: _h, body: _b, ...rest } = v; void _h; void _b; return [k, rest]; }));
+  const styles = Object.fromEntries(Object.entries(cfg.styles).map(([k, v]) => { const { size: _s, ...rest } = v || {}; void _s; return [k, rest]; }));
+  return { ...cfg, ...GRID_V2, margins: { ...GRID_V2.margins }, grid: { ...GRID_V2.grid }, hang: { ...GRID_V2.hang }, styles, slides, v: 2 };
+}
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
 const lum = (h: string) => { const n = parseInt(h.slice(1, 7), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
@@ -135,11 +153,15 @@ export function readPdf(content: unknown, colours: { hex: string }[] = []): PdfS
   const t = saved.title as (PdfSettings['title'] & Old) | undefined, d = saved.divider as (PdfSettings['divider'] & Old) | undefined;
   const m = saved.margins || ({} as Partial<PdfSettings['margins']>);
   const slides = Object.fromEntries(Object.entries(saved.slides || {}).map(([k, v]) => [k, upgradeSlide(v)]));
+  // A deck that has never been saved starts on the new grid; a saved one keeps its own until the studio changes it
+  const v2 = saved.v === 2 || !Object.keys(saved).length;
+  const D = v2 ? GRID_V2 : GRID_V1;
   return {
-    margins: { top: num(m.top, 96, 0, 400), right: num(m.right, 120, 0, 600), bottom: num(m.bottom, 96, 0, 400), left: num(m.left, 120, 0, 600) },
-    grid: { cols: num(saved.grid?.cols, 12, 1, 24), gutter: num(saved.grid?.gutter, 32, 0, 200) },
-    hang: { content: num(saved.hang?.content, 312, 0, SLIDE_H), divider: num(saved.hang?.divider, 624, 0, SLIDE_H) },
-    headerGap: num(saved.headerGap, 56, 0, 400), scale: num(saved.scale, 1.6, 0.8, 3),
+    ...(v2 ? { v: 2 as const } : {}),
+    margins: { top: num(m.top, D.margins.top, 0, 400), right: num(m.right, D.margins.right, 0, 600), bottom: num(m.bottom, D.margins.bottom, 0, 400), left: num(m.left, D.margins.left, 0, 600) },
+    grid: { cols: num(saved.grid?.cols, D.grid.cols, 1, 24), gutter: num(saved.grid?.gutter, D.grid.gutter, 0, 200), ...(v2 ? { rows: num(saved.grid?.rows, D.grid.rows!, 1, 24) } : {}) },
+    hang: { content: num(saved.hang?.content, D.hang.content, 0, SLIDE_H), divider: num(saved.hang?.divider, D.hang.divider, 0, SLIDE_H) },
+    headerGap: num(saved.headerGap, D.headerGap, 0, 400), scale: num(saved.scale, D.scale, 0.8, 3),
     styles: saved.styles || {}, space: saved.space || {}, logo: saved.logo || {},
     title: { ...look(cover, t, placeTo), heading: t?.heading, sub: t?.sub, meta: t?.meta },
     divider: { ...look({ ...cover, valign: 'hang', logo: 'none' }, d, placeTo), number: d?.number ?? true, intro: d?.intro ?? true },
@@ -155,25 +177,28 @@ export function pdfPaths(content: unknown): string[] {
 }
 
 /** The type styles: the guide's styles at slide sizes, with the studio's changes */
-export function resolveStyles(cfg: Pick<PdfSettings, 'styles'>, sys?: GuideSystem | null): Record<StyleId, PdfStyle> {
+// On the new grid a section's words are the guide's own sizes (the layout library's PDF pages set them as on the web);
+// the title slide and chapter dividers keep their slide sizes
+const AT_GUIDE_SIZE = new Set<StyleId>(['statement', 'headline', 'frame', 'subhead', 'body', 'small', 'caption', 'label']);
+export function resolveStyles(cfg: Pick<PdfSettings, 'styles'> & { v?: 2 }, sys?: GuideSystem | null): Record<StyleId, PdfStyle> {
   const caseOf = (c?: string): PdfCase => (c === 'upper' || c === 'lower' || c === 'sentence' || c === 'title' || c === 'smallcaps' ? c : 'none');
   return Object.fromEntries(STYLE_IDS.map((id) => {
     const b = BASE[id], g = sys?.type?.[b.from];
-    const d: PdfStyle = { name: b.name, font: g?.font || (b.from.startsWith('h') ? 'display' : 'body'), size: b.size, weight: g?.weight || 400,
+    const d: PdfStyle = { name: b.name, font: g?.font || (b.from.startsWith('h') ? 'display' : 'body'), size: cfg.v === 2 && AT_GUIDE_SIZE.has(id) && g?.size ? g.size : b.size, weight: g?.weight || 400,
       leading: g?.leading || (b.size > 60 ? 1 : 1.4), tracking: g?.tracking ?? 0, case: caseOf(g?.case) };
     // Big type reads tighter than the guide's web sizes; body copy keeps the guide's leading
-    if (id === 'title' || id === 'divider' || id === 'statement') d.leading = Math.min(d.leading, 1.02);
+    if (id === 'title' || id === 'divider' || (id === 'statement' && cfg.v !== 2)) d.leading = Math.min(d.leading, 1.02);
     if (id === 'body' || id === 'small') d.leading = Math.max(d.leading, 1.4);
     return [id, { ...d, ...(cfg.styles[id] || {}), name: b.name }];
   })) as Record<StyleId, PdfStyle>;
 }
-export const defaultStyles = (sys?: GuideSystem | null) => resolveStyles({ styles: {} }, sys);
+export const defaultStyles = (sys?: GuideSystem | null, v?: 2) => resolveStyles({ styles: {}, v }, sys);
 export const caseCss = (c: PdfCase) => `text-transform: ${c === 'upper' ? 'uppercase' : c === 'lower' || c === 'sentence' ? 'lowercase' : c === 'title' ? 'capitalize' : 'none'}; font-variant-caps: ${c === 'smallcaps' ? 'all-small-caps' : 'normal'};`;
 
 // Where each guide style applies in a section (as in the guide's own CSS), and which deck style sets it on a slide
 const WHERE: [TypeId, StyleId, string[]][] = [
   ['h1', 'statement', ['.gb-h.xl', '.gb-div-h', '.gb-stmt-h', '.gb-cover .gb-h']], ['h2', 'headline', ['.gb-h']], ['h3', 'frame', ['.gc-h', '.gb-xh']], ['h4', 'frame', ['.gi-h']],
-  ['h5', 'subhead', ['.gb-body.lg', '.gb-stmt-sub']], ['h6', 'label', ['.gi-label']], ['body', 'body', ['.gb-body']], ['body', 'small', ['.gi-body', '.gc-body']],
+  ['h5', 'subhead', ['.gb-body.lg', '.gb-stmt-sub']], ['h6', 'label', ['.gi-label', '.gb-aside > .gb-aside-txt .gb-h']], ['body', 'body', ['.gb-body']], ['body', 'small', ['.gi-body', '.gc-body']],
   ['caption', 'caption', ['.gb-eb', '.gc-label', '.gb-cap', '.gb-div-n', '.gb-fig figcaption']]
 ];
 const TS_STYLE: Record<TypeId, StyleId> = { h1: 'statement', h2: 'headline', h3: 'frame', h4: 'frame', h5: 'subhead', h6: 'label', body: 'body', caption: 'caption' };
@@ -328,7 +353,7 @@ const SECTION_LABEL: Partial<Record<SectionKey, string>> = {
   kind: 'Layout', layout: 'Layout', cols: 'Columns', side: 'Image side', textAlign: 'Text beside the image', box: 'Frame style', flow: 'Auto layout', gridCols: 'Grid columns',
   rowH: 'Row height', gap: 'Gap', gapX: 'Gap between frames', gapY: 'Gap between rows', pad: 'Padding in frames', boxAlign: 'Alignment in frames', boxGap: 'Gap inside frames',
   boxBg: 'Frame fill', order: 'Order of parts', variant: 'Carousel slides', ratio: 'Shape', full: 'Width', headSize: 'Headline size', bodySize: 'Text size', bodyCols: 'Text columns',
-  align: 'Alignment', bg: 'Fill', ink: 'Text colour', gapBefore: 'Space between parts'
+  align: 'Alignment', bg: 'Fill', ink: 'Text colour', gapBefore: 'Space between parts', aside: 'Headline beside', swatchStyle: 'Colour style'
 };
 const ITEM_LABEL: Record<string, string> = { w: 'Width', h: 'Height', align: 'Alignment', gap: 'Gap', pad: 'Padding', box: 'Style', look: 'Fill, stroke and shape', hidden: 'Left out of the PDF' };
 const FIELD: Record<string, string> = { eyebrow: 'Label', heading: 'Headline', body: 'Text', label: 'Label', media: 'Picture' };
@@ -380,13 +405,13 @@ export const tidyOv = (ov: BlockOv | undefined) => { if (!ov) return undefined; 
  *  whose body is frames, cards or swatches. A statement is all one piece and hangs as a whole. */
 export function headerParts(b: Block): { eyebrow: boolean; heading: boolean; body: boolean } {
   if (b.kind === 'statement') return { eyebrow: false, heading: false, body: false };
-  const intro = ITEMISH.has(b.kind) || b.kind === 'swatches';
+  const intro = ITEMISH.has(b.kind) || b.kind === 'swatches' || !!b.aside;
   return { eyebrow: !!b.eyebrow, heading: !!b.heading, body: intro && !!b.body };
 }
 /** The section's body: what hangs from the hang line, without the parts that sit in the header */
 export function bodyBlock(b: Block): Block {
   const h = headerParts(b);
-  return { ...b, eyebrow: h.eyebrow ? undefined : b.eyebrow, heading: h.heading ? undefined : b.heading, body: h.body ? undefined : b.body };
+  return { ...b, aside: undefined, eyebrow: h.eyebrow ? undefined : b.eyebrow, heading: h.heading ? undefined : b.heading, body: h.body ? undefined : b.body };
 }
 
 export const clampSpan = ([a, b]: Span, cols: number): Span => { const s = Math.max(1, Math.min(cols, Math.round(a))); return [s, Math.max(s, Math.min(cols, Math.round(b)))]; };
@@ -397,7 +422,32 @@ export type SlideRef = { kind: 'title' } | { kind: 'divider'; chapter: string; n
 const LOOK_KEYS: (keyof Look)[] = ['bg', 'ink', 'align', 'valign', 'logo', 'header', 'pageNumber', 'image', 'fit', 'focus', 'dim'];
 /** A slide, worked out: its look (kind, then section, then its own changes), the header and body columns, the hang
  *  line, and whether the section's picture bleeds */
-export type Spec = { look: Look; head: Span; body: Span; hangY: number; bleed: boolean; canBleed: boolean; pick: number; mediaFit?: Fit; mediaFocus: [number, number] };
+/** How a section sits on a slide on the new grid, as the layout library's PDF pages show it:
+ *  hang: the header from the top margin, the body from the hang line to the bottom margin (frames, images, grids)
+ *  base: text frames standing on the bottom margin, five rows tall
+ *  aside: the words in a narrow column on the left, the rest beside them, both from the top margin to the bottom one
+ *  centre: a headline, text or statement, centred down the slide
+ *  top: one picture filling the slide from the top edge, its caption under it
+ *  run: a carousel of pictures running off the slide's right edge
+ *  The first grid's slides are all 'hang', with the header standing on the hang line. */
+export type SlideMode = 'hang' | 'base' | 'aside' | 'centre' | 'top' | 'run';
+export type Spec = { look: Look; head: Span; body: Span; hangY: number; bleed: boolean; canBleed: boolean; pick: number; mediaFit?: Fit; mediaFocus: [number, number]; mode: SlideMode; v2: boolean };
+/** The mode for a section on the new grid */
+export function sectionMode(b: Block): SlideMode {
+  if (b.aside && ['text', 'media', 'image', 'columns', 'grid', 'swatches'].includes(b.kind)) return 'aside';
+  if (b.kind === 'text' || b.kind === 'divider' || b.kind === 'statement') return 'centre';
+  if (b.kind === 'image' && !b.heading && !b.eyebrow && (b.media || []).filter((m) => m.path).length === 1) return 'top';
+  if (b.kind === 'carousel' && b.variant === 'images') return 'run';
+  // Frames of words only (no pictures, and no picture frames waiting for one) stand on the bottom margin
+  if (b.kind === 'columns' && (b.items || []).length && !blockImages(b).length && (b.items || []).every((i) => !i.media && !i.els?.some((e) => e.kind === 'image' || e.kind === 'frame'))) return 'base';
+  return 'hang';
+}
+/** Top and height of a run of rows (counting from 1), in slide pixels, on a grid with rows */
+export function rowBox(cfg: PdfSettings, [a, b]: Span) {
+  const m = cfg.margins, g = cfg.grid.gutter, n = cfg.grid.rows || 11;
+  const rowH = (SLIDE_H - m.top - m.bottom - g * (n - 1)) / n;
+  return { top: m.top + (a - 1) * (rowH + g), height: (b - a + 1) * rowH + (b - a) * g, rowH };
+}
 export function slideSpec(cfg: PdfSettings, id: string, kind: SlideRef['kind'], b?: Block): Spec {
   const ov = cfg.slides[id] || {};
   const base: Look = kind === 'title' ? cfg.title : kind === 'divider' ? cfg.divider : cfg.section;
@@ -411,9 +461,15 @@ export function slideSpec(cfg: PdfSettings, id: string, kind: SlideRef['kind'], 
   const look: Look = { ...base, ...byBlock, ...own };
   const cols = cfg.grid.cols;
   const centred = look.align === 'centre';
-  const head: Span = ov.head ? clampSpan(ov.head, cols) : kind === 'section' ? scale12(centred ? [2, 11] : [1, 8], cols) : scale12(centred ? [2, 11] : [1, 10], cols);
-  const body: Span = ov.body ? clampSpan(ov.body, cols) : kind === 'section' ? [1, cols] : scale12(centred ? [3, 10] : [1, 7], cols);
-  return { look, head, body, hangY: kind === 'divider' ? cfg.hang.divider : cfg.hang.content, bleed, canBleed, pick: ov.pick || 0, mediaFit: ov.mediaFit, mediaFocus: ov.mediaFocus || [50, 50] };
+  const v2 = cfg.v === 2;
+  const mode: SlideMode = v2 && kind === 'section' && b && !bleed ? sectionMode(b) : 'hang';
+  // The layout library's columns, drawn for 22 and kept in proportion on another number
+  const c22 = (x: number) => Math.max(1, Math.min(cols, Math.round((x * cols) / 22)));
+  const head0: Span = !v2 || kind !== 'section' ? (kind === 'section' ? scale12(centred ? [2, 11] : [1, 8], cols) : scale12(centred ? [2, 11] : [1, 10], cols))
+    : mode === 'aside' ? [1, c22(5)] : b?.kind === 'statement' ? [1, c22(13)] : centred ? [c22(4), c22(19)] : [1, c22(16)];
+  const body0: Span = kind !== 'section' ? scale12(centred ? [3, 10] : [1, 7], cols) : mode === 'aside' ? [Math.min(cols, c22(7) + 1), cols] : [1, cols];
+  const head = ov.head ? clampSpan(ov.head, cols) : head0, body = ov.body ? clampSpan(ov.body, cols) : body0;
+  return { look, head, body, hangY: kind === 'divider' ? cfg.hang.divider : cfg.hang.content, bleed, canBleed, pick: ov.pick || 0, mediaFit: ov.mediaFit, mediaFocus: ov.mediaFocus || [50, 50], mode, v2 };
 }
 
 /** Left edge and width of a run of columns, in slide pixels */
