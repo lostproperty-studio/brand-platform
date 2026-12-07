@@ -10,6 +10,7 @@ import { systemFor, TYPE_IDS, TYPE_USE, SPACE_RULES } from '@/lib/guideSystem';
 import { templateLabel } from '@/lib/kit/build';
 import { fileLink } from '@/lib/mcp/links';
 import { isPlaceholder } from '@/lib/mcp/gaps';
+import { builderOn } from '@/lib/portal/packages';
 
 // Everything the connector reads for one project, from the published snapshot and the kit's published files.
 // Links are stable platform links (see lib/mcp/links.ts); images can also be sent through the connector itself.
@@ -77,11 +78,11 @@ export async function loadKit(p: KitProject, snap: Snapshot, origin: string) {
   const assets = files.filter((f) => f.path.startsWith('assets/')).map((f) => ({ id: f.path, path: f.path, url: link('kit', f.path), viewable: VIEWABLE.test(f.path) }));
   const images: KitImage[] = guideImages(snap).map((x) => ({ ...x, url: link('img', x.path) }));
   const assetImages: KitImage[] = files.filter((f) => f.path.startsWith('assets/') && VIEWABLE.test(f.path)).map((f) => ({ id: f.path, name: f.path.split('/').pop()!, kind: 'asset', bucket: 'kits', path: f.storage_path!, url: link('kit', f.path) }));
-  const templates: KitTemplate[] = files.flatMap((f) => { const m = f.path.match(/^templates\/([^/]+)\/index\.html$/); return m ? [{ id: m[1], name: templateLabel(m[1]), status: f.status, storage_path: f.storage_path! }] : []; });
-  const templatesPart = await adminClient().from('deliverable_parts').select('status, visible').eq('project_id', p.id).eq('key', 'templates').maybeSingle().then((r) => r.data, () => null);
+  // Templates only once the studio has switched the Templates package on in Resources, as in the portal
+  const templates: KitTemplate[] = !builderOn(p.content, 'templates') ? [] : files.flatMap((f) => { const m = f.path.match(/^templates\/([^/]+)\/index\.html$/); return m ? [{ id: m[1], name: templateLabel(m[1]), status: f.status, storage_path: f.storage_path! }] : []; });
   const fonts = await readFonts(p.id).then((r) => r.fonts, () => [] as ProjectFont[]);
   return {
-    snapshot: snap, settings, assets, images, templates, templatesPart,
+    snapshot: snap, settings, assets, images, templates,
     tokens: kitTokens(snap, p.content, fonts, settings.shareFontFiles ? (path) => link('font', path) : null),
     /** An image by its id (or kit path) */
     findImage: (id: string) => images.find((x) => x.id === id || x.path === id) || assetImages.find((x) => x.id === id || x.id === id.replace(/^\//, '')),

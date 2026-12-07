@@ -6,16 +6,18 @@ import { SETTING_INFO, showSetting, type SettingKey } from '@/lib/designProfileI
 import { readShowcase } from '@/lib/showcase';
 import { readForm } from '@/lib/brandForm';
 import { adminClient } from '@/lib/supabase/server';
+import { BUILDER_KINDS, builderOn } from '@/lib/portal/packages';
 import type { Snapshot } from '@/lib/ai/project';
 import { chapterText, normaliseGuide, type Guide } from '@/lib/portal/guide';
 
 /** The published view of a project: what clients, the chat and the connector are allowed to see. */
-type PartRow = { title: string; status: string; visible: boolean; deliverable_files?: unknown };
+type PartRow = { key: string; title: string; status: string; visible: boolean; deliverable_files?: unknown };
 /** What's been delivered: parts with files in them are ready (publishing is the sign-off, the brief's status no
- *  longer holds them back); parts with nothing in them aren't listed, so nothing shows as "not available yet". */
-function delivered(parts: PartRow[] | null) {
+ *  longer holds them back); parts with nothing in them aren't listed, so nothing shows as "not available yet".
+ *  Tokens, guidelines as text and templates are listed only once the studio has switched them on in Resources. */
+function delivered(parts: PartRow[] | null, content: unknown) {
   const n = (d: PartRow) => (d.deliverable_files as { count: number }[] | null)?.[0]?.count || 0;
-  return (parts || []).filter((d) => d.visible && n(d) > 0).map((d) => ({ title: d.title, status: d.status === 'not_in_scope' ? 'not_in_scope' : 'ready' }));
+  return (parts || []).filter((d) => d.visible && n(d) > 0 && (!(BUILDER_KINDS as readonly string[]).includes(d.key) || builderOn(content, d.key))).map((d) => ({ title: d.title, status: d.status === 'not_in_scope' ? 'not_in_scope' : 'ready' }));
 }
 
 export async function publishedSnapshot(projectId: string): Promise<Snapshot | null> {
@@ -26,8 +28,8 @@ export async function publishedSnapshot(projectId: string): Promise<Snapshot | n
   ]);
   const s = (data?.snapshot as Snapshot) ?? null;
   // What's been delivered is read as it is now, not as it was at the last publish
-  const { data: parts } = s ? await sb.from('deliverable_parts').select('title, status, visible, deliverable_files(count)').eq('project_id', projectId).order('ord') : { data: null };
-  if (s && parts) s.deliverables = delivered(parts);
+  const { data: parts } = s ? await sb.from('deliverable_parts').select('key, title, status, visible, deliverable_files(count)').eq('project_id', projectId).order('ord') : { data: null };
+  if (s && parts) s.deliverables = delivered(parts, p?.content);
   // What's worked, added by the client's team, applies straight away: it doesn't wait for a publish
   // And the brand's motion, once a lead has submitted it in the Motion tab
   return s ? { ...s, knowledge: readKnowledge(p?.content), motion: isSubmitted(p?.content) ? readMotion(p?.content) : undefined } : null;
@@ -56,7 +58,7 @@ export async function buildSnapshot(projectId: string): Promise<Snapshot> {
   const sb = adminClient();
   const { data: p, error } = await sb.from('projects').select('client, line, brand, content').eq('id', projectId).single();
   if (error) throw error;
-  const { data: parts } = await sb.from('deliverable_parts').select('title, status, visible, deliverable_files(count)').eq('project_id', projectId).order('ord');
+  const { data: parts } = await sb.from('deliverable_parts').select('key, title, status, visible, deliverable_files(count)').eq('project_id', projectId).order('ord');
   const brand = (p.brand || {}) as { core?: { name: string; hex: string; note?: string }[]; fonts?: { role: string; name: string; label?: string }[] };
   const content = (p.content || {}) as { guide?: Guide };
   const g = normaliseGuide(content.guide);
@@ -76,7 +78,7 @@ export async function buildSnapshot(projectId: string): Promise<Snapshot> {
     fonts: (brand.fonts || []).filter((f) => f.name).map((f) => ({ role: f.role, name: f.name, usage: f.label || '' })),
     // What the chat and connector know: each chapter's rules plus the text written on its Figma frames
     chapters: (guide?.chapters || []).map((c) => ({ id: c.id, title: c.title, rules: [...c.rules, ...chapterText(c).filter((t) => t.length > 24).map((t) => ({ title: 'From the guidelines', text: t }))].slice(0, 60) })),
-    deliverables: delivered(parts),
+    deliverables: delivered(parts, p.content),
     guide: guide ? { ...guide, colours } : undefined,
     showcase: readShowcase(p.content),
     form: readForm(p.content),
