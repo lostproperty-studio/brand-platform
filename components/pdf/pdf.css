@@ -11,11 +11,11 @@
 .pd2-tog[aria-pressed="true"] { background: #000; color: #fff; }
 .pd2-tog:focus-visible, .pd2-root button:focus-visible, .pd2-root input:focus-visible, .pd2-root select:focus-visible, .pd2-root summary:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
 
-.pd2-ui { display: grid; grid-template-columns: 208px minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.pd2-ui { display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
 @media (max-width: 1180px) { .pd2-ui { grid-template-columns: 168px minmax(0, 1fr); } .pd2-insp { grid-column: 1 / -1; position: static; max-height: none; } }
 
 /* Slide list */
-.pd2-film { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow: auto; display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 16px 4px; }
+.pd2-film { flex: 1 1 50%; min-height: 120px; overflow: auto; display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 16px 4px; }
 .pd2-film:focus-visible { outline: 2px solid #000; outline-offset: -2px; border-radius: 12px; }
 .pd2-chap { margin: 12px 0 2px 24px; font-size: 11px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pd2-th { position: relative; display: flex; }
@@ -270,3 +270,36 @@ select.pd2-in { padding-right: 4px; }
 .pd3-layers .ly { max-height: 260px; border-top: 0; padding: 10px 10px 6px; border-bottom: 1px solid var(--line); }
 .pd3-jump { display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
 .pd3-jump .pd2-in { background: #fff; }
+
+/* ---------- The new grid (v2): each kind of section laid out as the layout library's PDF pages */
+.pd3-head.top { justify-content: flex-start; }
+.pd3-mid { position: absolute; display: flex; flex-direction: column; justify-content: center; }
+.pd3-g .gb-aside.pd3-aside { display: block; }
+.pd3-g .pd3-aside .gb-aside-txt > .pd3-hd { gap: 20px; }
+.pd3-cap { display: flex; flex-direction: column; gap: 8px; }
+.pd3-cap p { margin: 0; }
+/* A row of pictures from the left margin, running off the right edge */
+.pd3-run { position: absolute; display: flex; flex-direction: column; gap: 32px; }
+.pd3-run .pd3-g .gc-track { gap: var(--run-gap, 16px); }
+.pd3-run .pd3-g .gc-images .gc-slide, .pd3-run .pd3-g .gc-slide { flex: 0 0 var(--run-w, 1200px); }
+.pd3-run .pd3-g .gb { overflow: visible; }
+/* Frames fill the body from the hang line (or the bottom rows) to the bottom margin */
+.pd3-body.tall > .pd3-g > .gb { height: 100%; display: flex; flex-direction: column; }
+.pd3-body.tall > .pd3-g > .gb > .gb-part-items { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.pd3-body.tall > .pd3-g > .gb > .gb-part-items > :is(.gb-columns, .gb-grid) { flex: 1 1 auto; min-height: 0; }
+.pd3-body.tall > .pd3-g > .gb > .gb-part-items > .gb-columns { align-items: stretch; grid-auto-rows: minmax(0, 1fr); }
+.pd2-ov-r { position: absolute; background: rgba(255, 64, 129, .06); }
+.pd3-body.tall > .pd3-g > .gb > .gb-part-items > .gc { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.pd3-body.tall > .pd3-g > .gb > .gb-part-items > .gc > .gc-track { flex: 1 1 auto; min-height: 0; }
+/* Beside the words, a palette's panels and a table run from the top margin to the bottom one */
+.m-aside .pd3-body > .pd3-g > .gb { height: 100%; display: flex; flex-direction: column; }
+.m-aside .pd3-body > .pd3-g > .gb > .gb-part:has(> .gb-sw.panels), .m-aside .pd3-body > .pd3-g > .gb > .gb-part-items { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.m-aside .pd3-body .gb-sw.panels { flex: 1 1 auto; min-height: 0; }
+.m-aside .pd3-body .gb-part-items > .gb-grid { flex: 1 1 auto; grid-auto-rows: minmax(0, 1fr) !important; }
+
+/* The left column: slides on top, the selected slide's layers under them, as in the guidelines editor */
+.pd2-left { position: sticky; top: 76px; height: calc(100vh - 96px); display: flex; flex-direction: column; min-width: 0; }
+.pd2-lh { margin: 0; padding: 8px 6px 4px; font: 600 10.5px/1.6 var(--font-sans, system-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.pd2-lyr { flex: 1 1 50%; min-height: 140px; overflow: auto; border-top: 1px solid var(--line); }
+.pd2-lyr .pd3-layers .ly { max-height: none; border: 0; padding: 0 6px 12px; }
+.pd3-design .dp .dp-sec[aria-label="Picture"] { display: none; }

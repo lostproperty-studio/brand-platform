@@ -5,7 +5,7 @@ import type { BlockMedia } from '@/lib/figma/blocks';
 import { GuideBlock } from '@/components/portal/GuideBlock';
 import { textProps } from '@/lib/textStyle';
 import {
-  SLIDE_H, SLIDE_W, blockImages, bodyBlock, headerParts, isLightInk, logoFor, mergeBlock, slideSpec, spanBox, visibleBlock,
+  SLIDE_H, SLIDE_W, blockImages, bodyBlock, headerParts, isLightInk, logoFor, mergeBlock, rowBox, slideSpec, spanBox, visibleBlock,
   type KitLogo, type LogoPlace, type PdfSettings, type Span, type Spec, type StyleId
 } from '@/lib/pdf';
 
@@ -60,13 +60,13 @@ function TextRow({ head, body, spec, cfg }: { head: React.ReactNode; body: React
 
 /** Part of a section drawn at the guide's web scale and zoomed up to the slide, so every frame, gap and stroke keeps
  *  its proportions while it stretches across the columns it's given */
-function Zoomed({ width, height, scale, children, className = '' }: { width: number; height?: number; scale: number; children: React.ReactNode; className?: string }) {
-  return <div className={'pd3-g ' + className} style={{ width: width / scale, ...(height !== undefined ? { height: height / scale } : {}), zoom: scale }}>{children}</div>;
+function Zoomed({ width, height, scale, children, className = '', style }: { width: number; height?: number; scale: number; children: React.ReactNode; className?: string; style?: React.CSSProperties }) {
+  return <div className={'pd3-g ' + className} style={{ width: width / scale, ...(height !== undefined ? { height: height / scale } : {}), zoom: scale, ...style }}>{children}</div>;
 }
 
 /** The section's header: its label, headline and (for frames and cards) introduction, in the guide's classes and styles */
-function Header({ b }: { b: Block }) {
-  const h = headerParts(b);
+function Header({ b, parts }: { b: Block; parts?: ReturnType<typeof headerParts> }) {
+  const h = parts || headerParts(b);
   const tone = [b.headSize ? `hs-${b.headSize}` : '', b.bodySize ? `bs-${b.bodySize}` : '', b.align === 'center' ? 'al-c' : ''].filter(Boolean).join(' ');
   const t = (f: 'eyebrow' | 'heading' | 'body') => textProps(b.styles?.[f]);
   const eb = t('eyebrow'), hd = t('heading'), bd = t('body');
@@ -158,12 +158,59 @@ export function Slide({ s, ctx, onWords }: { s: SlideInfo; ctx: SlideCtx; onWord
   const statement = b.kind === 'statement';
   // A statement on a colour or picture is on the slide's own background, so it isn't put in a panel again
   if (statement) body = { ...body, bg: undefined, backdrop: undefined, full: undefined, ratio: undefined };
-  return shell(`sec k-${b.kind}${spec.bleed ? ' bleeds' : ''}`, <>
-    {hasHead ? <div className="pd3-head" data-zone="head" style={{ left: hb.left, width: hb.width, bottom: SLIDE_H - spec.hangY + cfg.headerGap, textAlign: look.align === 'centre' ? 'center' : undefined }}>
+  const cls0 = `sec k-${b.kind}${spec.bleed ? ' bleeds' : ''} m-${spec.mode}`;
+  const ta = look.align === 'centre' ? 'center' as const : undefined;
+  const between = SLIDE_H - m.top - m.bottom;
+  // The new grid: each kind of section laid out as the layout library's PDF pages show it
+  if (spec.v2 && spec.mode === 'centre') {
+    // A headline, text or statement, centred down the slide: the section whole, header and all
+    return shell(cls0, <div className="pd3-mid" data-zone="body" data-block={b.id} style={{ left: hb.left, width: hb.width, top: m.top, height: between, textAlign: ta }}>
+      <Zoomed width={hb.width} scale={k}><GuideBlock b={{ ...body, eyebrow: b.eyebrow, heading: b.heading, body: b.body }} urls={urls} headingLevel={3} /></Zoomed>
+    </div>, pic, headL, coversR);
+  }
+  if (spec.v2 && spec.mode === 'aside') {
+    // The words in a narrow column on the left, set as a label and its text; the rest beside them, top margin to bottom margin
+    return shell(cls0, <>
+      {hasHead ? <div className="pd3-head top" data-zone="head" style={{ left: hb.left, width: hb.width, top: m.top }}>
+        <Zoomed width={hb.width} scale={k}><div className="gb-aside pd3-aside"><div className="gb-aside-txt"><Header b={b} /></div></div></Zoomed>
+      </div> : null}
+      {hasBody ? <div className={'pd3-body' + (fill ? ' fill' : '')} data-zone="body" data-block={b.id} style={{ left: bb.left, width: bb.width, top: m.top, height: between }}>
+        <Zoomed width={bb.width} height={between} scale={k}><GuideBlock b={body} urls={urls} headingLevel={3} /></Zoomed>
+      </div> : null}
+    </>, pic, headL, coversR);
+  }
+  if (spec.v2 && spec.mode === 'top') {
+    // One picture from the top edge across the slide, its caption and description under it in the bottom margin
+    const one = (b.media || []).find((x) => x.path)!;
+    const capTop = SLIDE_H - m.bottom + Math.min(30, m.bottom / 3);
+    return shell(cls0, <>
+      <Fill m={one} url={urls[one.path]} fit={spec.mediaFit} focus={spec.mediaFocus} style={{ left: 0, right: 0, top: 0, height: SLIDE_H - m.bottom }} />
+      {one.caption || b.body ? <div className="pd3-head top" data-zone="body" data-block={b.id} style={{ left: m.left, width: spanBox(cfg, [1, Math.max(1, Math.round(n * 8 / 22))]).width, top: capTop }}>
+        <Zoomed width={spanBox(cfg, [1, Math.max(1, Math.round(n * 8 / 22))]).width} scale={k}><div className="gb pd3-cap">{one.caption ? <p className="gb-cap" data-pdf-field="img:0">{one.caption}</p> : null}<Paras field="body" text={b.body} className="gb-cap" /></div></Zoomed>
+      </div> : null}
+    </>, null, headL, coversR);
+  }
+  if (spec.v2 && spec.mode === 'run') {
+    // Pictures in a row from the left margin, running off the slide's right edge, the headline above them
+    const head = !!(b.heading || b.eyebrow);
+    const each = (b.media || []).some((x) => x.path && x.caption);
+    const imgH = between - (head ? 65 : 0) - (each ? 31 : 64);
+    const runW = SLIDE_W - bb.left;
+    return shell(cls0, <div className="pd3-run" data-zone="body" data-block={b.id} style={{ left: bb.left, width: runW, top: m.top, height: between }}>
+      {head ? <Zoomed width={hb.width} scale={k}><Header b={b} parts={{ eyebrow: !!b.eyebrow, heading: !!b.heading, body: false }} /></Zoomed> : null}
+      <Zoomed width={runW} scale={k} style={{ ['--run-w' as string]: `${Math.round((imgH * 1.5) / k)}px`, ['--run-gap' as string]: `${(head ? 16 : 32) / k}px` }}><GuideBlock b={{ ...b, eyebrow: undefined, heading: undefined }} urls={urls} headingLevel={3} /></Zoomed>
+    </div>, pic, headL, coversR);
+  }
+  // Frames hang from the hang line; text frames stand on the bottom margin, five rows tall
+  const base = spec.v2 && spec.mode === 'base';
+  const baseBox = base ? rowBox(cfg, [Math.max(1, (cfg.grid.rows || 11) - 4), cfg.grid.rows || 11]) : null;
+  const bTop = baseBox ? baseBox.top : spec.hangY, bH = baseBox ? baseBox.height : bodyH;
+  return shell(cls0, <>
+    {hasHead ? <div className={'pd3-head' + (spec.v2 ? ' top' : '')} data-zone="head" style={{ left: hb.left, width: hb.width, ...(spec.v2 ? { top: m.top } : { bottom: SLIDE_H - spec.hangY + cfg.headerGap }), textAlign: ta }}>
       <Zoomed width={hb.width} scale={k}><Header b={b} /></Zoomed>
     </div> : null}
-    {hasBody ? <div className={'pd3-body' + (fill ? ' fill' : '')} data-zone="body" data-block={b.id} style={{ left: bb.left, width: bb.width, top: spec.hangY, height: bodyH }}>
-      <Zoomed width={bb.width} height={bodyH} scale={k}><GuideBlock b={body} urls={urls} headingLevel={3} /></Zoomed>
+    {hasBody ? <div className={'pd3-body' + (fill ? ' fill' : '') + (spec.v2 ? ' tall' : '')} data-zone="body" data-block={b.id} style={{ left: bb.left, width: bb.width, top: bTop, height: bH }}>
+      <Zoomed width={bb.width} height={bH} scale={k}><GuideBlock b={body} urls={urls} headingLevel={3} /></Zoomed>
     </div> : null}
   </>, pic, headL, coversR);
 }
@@ -178,6 +225,7 @@ export function SlideBox({ width, children, guides, label, overlay }: { width: n
     {g?.grid ? <div className="pd2-ov" aria-hidden>
       <span className="pd2-ov-m" style={{ left: g.cfg.margins.left * z, right: g.cfg.margins.right * z, top: g.cfg.margins.top * z, bottom: g.cfg.margins.bottom * z }} />
       {Array.from({ length: g.cfg.grid.cols }, (_, i) => { const bx = spanBox(g.cfg, [i + 1, i + 1]); return <span key={i} className="pd2-ov-c" style={{ left: bx.left * z, width: bx.width * z, top: g.cfg.margins.top * z, bottom: g.cfg.margins.bottom * z }} />; })}
+      {g.cfg.grid.rows ? Array.from({ length: g.cfg.grid.rows }, (_, i) => { const r = rowBox(g.cfg, [i + 1, i + 1]); return <span key={'r' + i} className="pd2-ov-r" style={{ top: r.top * z, height: r.height * z, left: g.cfg.margins.left * z, right: g.cfg.margins.right * z }} />; }) : null}
     </div> : null}
     {g?.hang ? <div className="pd2-ov" aria-hidden>
       {g.headerGap ? <span className="pd2-ov-hg" style={{ top: (g.hangY - g.headerGap) * z, height: g.headerGap * z }} /> : null}
