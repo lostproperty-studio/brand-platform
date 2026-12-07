@@ -79,8 +79,10 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
 
   const sys0 = useMemo(() => system || defaultSystem({}), [system]);
   const sys: GuideSystem = useMemo(() => ({ ...sys0, space: { ...sys0.space, ...cfg.space } }), [sys0, cfg.space]);
-  const styles = resolveStyles(cfg, system);
-  const base = useMemo(() => defaultStyles(system, cfg.v), [system, cfg.v]);
+  // On the new grid, a guide with no styles of its own takes the platform's (so sections keep their web sizes)
+  const typeSys = cfg.v === 2 ? sys0 : system;
+  const styles = resolveStyles(cfg, typeSys);
+  const base = useMemo(() => defaultStyles(typeSys, cfg.v), [typeSys, cfg.v]);
   const typeCss = STYLE_IDS.map((id) => { const s = styles[id]; return `.pd2-root .pd2-t-${id}, .pd2-print .pd2-t-${id} { font-family: var(--font-${s.font}, var(--font)); font-size: ${s.size}px; font-weight: ${s.weight}; line-height: ${s.leading}; letter-spacing: ${s.tracking}em; text-transform: ${s.case === 'upper' ? 'uppercase' : s.case === 'lower' || s.case === 'sentence' ? 'lowercase' : s.case === 'title' ? 'capitalize' : 'none'}; font-variant-caps: ${s.case === 'smallcaps' ? 'all-small-caps' : 'normal'}; }${s.case === 'sentence' ? ` .pd2-root .pd2-t-${id}::first-letter, .pd2-print .pd2-t-${id}::first-letter { text-transform: uppercase; }` : ''}`; }).join('\n');
   const guideCss = slideSysCss(styles, sys.space, cfg.scale);
 
@@ -323,20 +325,16 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const others = entries.filter((e) => !mine.includes(e));
   const dropEntry = (id: string) => { const e = entries.find((x) => x.id === id); if (e && ov.block) setBlockOv(e.drop(ov.block)); };
   const chEntry = (e: (typeof entries)[number]) => <li key={e.id}><span><i aria-hidden />{e.group !== 'Section' && e.group !== 'Text' ? <b>{e.group} · </b> : null}{e.label}</span><button type="button" className="pd2-reset" onClick={() => dropEntry(e.id)} aria-label={`Reset ${e.label.toLowerCase()} to the guidelines`} title="Back to the guidelines"><RotateCcw {...I} size={13} /></button></li>;
+  const layersEl = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: '4px 10px' }}><b className="pd2-lh" style={{ display: 'block', padding: '4px 0' }}>Layers</b>Title slides and dividers have no layers. Their words and colours are in the Slide tab.</p> : <div className="pd3-layers"><LayersPanel block={shown} title={crumbs[0]?.label || 'Section'} sel={dsel} multi={[]} select={(s0) => { setDsel(s0); setTab('design'); }}       hide={(at, hidden) => { if (!hidden) return; const it = shown.items?.[at.i]; hideSel(at.el && it ? { block: shown.id, item: at.i, el: `${it.id}.${at.el}` } : { block: shown.id, item: at.i }); }}       rename={() => setMsg('Layer names come from the guidelines. Rename them there.')}       move={(from, to) => { if (from.el !== undefined || to.el !== undefined || to.pos === 'inside') { setMsg('Moving things between frames changes the guidelines, so do it there.'); return; } const l = [...(shown.items || [])]; const [x] = l.splice(from.i, 1); const at = Math.max(0, Math.min(l.length, to.i - (from.i < to.i ? 1 : 0) + (to.pos === 'after' ? 1 : 0))); l.splice(at, 0, x); editBlock(shown.id, { items: l }); setDsel({ block: shown.id, item: at }); }} /></div>;
   const designTab = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: 16 }}>Title slides and dividers have no section. Use the Slide tab.</p> : <div className="pd3-design">
     <section className="pd2-sec pd3-linked" aria-label="Linked to the guidelines">
       <p className="pd3-lk"><Link2 {...I} /><span><b>Linked to Guidelines.</b> The words and pictures come from the guidelines and follow every change there. Layout and formatting changes here are for this PDF only.</span></p>
-      <label className="pd3-jump"><span>Select</span><select className="pd2-in" value={JSON.stringify(dsel || { block: shown.id })} onChange={(e) => setDsel(JSON.parse(e.target.value))} aria-label="Select part of the section">{layerOpts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}{layerOpts.some(([v]) => v === JSON.stringify(dsel)) ? null : <option value={JSON.stringify(dsel)}>{crumbs.map((c) => c.label).join(' › ')}</option>}</select></label>
       <nav className="pd3-crumbs" aria-label="Selection">{crumbs.map((c, i) => <span key={i}>{i ? <ChevronRight {...I} size={12} /> : null}<button type="button" aria-current={i === crumbs.length - 1 ? 'true' : undefined} onClick={() => setDsel(c.sel)}>{c.label}</button></span>)}</nav>
       <div className="pd3-acts">
         <a className="btn" href={guideHref(shown.id)}><ArrowUpRight {...I} />{elKind === 'text' ? 'Edit the words in Guidelines' : elKind === 'image' ? 'Replace in Guidelines' : 'Edit in Guidelines'}</a>
         {dsel && (dsel.el || dsel.item !== undefined) ? <button type="button" className="btn" onClick={() => hideSel()}><EyeOff {...I} />Leave out of the PDF</button> : null}
       </div>
     </section>
-    <div className="pd3-layers"><LayersPanel block={shown} title={crumbs[0]?.label || 'Section'} sel={dsel} multi={[]} select={(s0) => setDsel(s0)}
-      hide={(at, hidden) => { if (!hidden) return; const it = shown.items?.[at.i]; hideSel(at.el && it ? { block: shown.id, item: at.i, el: `${it.id}.${at.el}` } : { block: shown.id, item: at.i }); }}
-      rename={() => setMsg('Layer names come from the guidelines. Rename them there.')}
-      move={(from, to) => { if (from.el !== undefined || to.el !== undefined || to.pos === 'inside') { setMsg('Moving things between frames changes the guidelines, so do it there.'); return; } const l = [...(shown.items || [])]; const [x] = l.splice(from.i, 1); const at = Math.max(0, Math.min(l.length, to.i - (from.i < to.i ? 1 : 0) + (to.pos === 'after' ? 1 : 0))); l.splice(at, 0, x); editBlock(shown.id, { items: l }); setDsel({ block: shown.id, item: at }); }} /></div>
     <section className="pd2-sec pd3-changes" aria-label="Changed in this PDF">
       <p className="pd2-h">Changed in this PDF{entries.length ? <span className="pd3-n">{entries.length}</span> : null}{entries.length ? <button type="button" className="pd2-reset" onClick={() => setBlockOv(undefined)} aria-label="Reset this slide’s formatting to the guidelines" title="Reset the whole slide to the guidelines"><RotateCcw {...I} size={13} /></button> : null}</p>
       {!entries.length ? <p className="pd2-note">Nothing yet: this slide looks exactly like the guidelines. Anything you change below is marked here (and with a pink dot on the slide), and can be put back.</p> : <>
@@ -508,6 +506,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       <button type="button" className="btn solid" onClick={exportPdf} disabled={printing}>{printing ? <Loader2 {...I} className="spin" /> : <Download {...I} />}Export PDF</button>
     </div>
     <div className="pd2-ui">
+      <div className="pd2-left">
+      <p className="pd2-lh">Slides</p>
       <nav className="pd2-film" aria-label="Slides" onKeyDown={filmKey}>
         {all.map((s) => { const off = s.page === 0; const ch = s.kind === 'divider' ? s.label : null; const changed = !!cfg.slides[s.id]?.block; return <div key={s.id}>
           {ch ? <p className="pd2-chap">{String((s as { n: number }).n).padStart(2, '0')} {ch}</p> : null}
@@ -520,6 +520,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
           </div>
         </div>; })}
       </nav>
+      <div className="pd2-lyr">{layersEl}</div>
+      </div>
       <main className="pd2-stage" aria-label="Selected slide">
         <Fit>{(w) => <div ref={boxRef} className={'pd3-stage' + (cur.kind === 'section' ? ' picking' : '')} onMouseDownCapture={onDown} onMouseMove={onMove} onMouseLeave={() => { hoverNode.current = null; setRects((p) => ({ ...p, hover: null })); }}>
           <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, hangY: spec.hangY, grid: show.grid, hang: show.hang, headerGap: cur.kind === 'section' ? cfg.headerGap : 0 }} overlay={overlay}><Slide s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} /></SlideBox>

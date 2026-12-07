@@ -71,6 +71,9 @@ export function LayersPanel({ block, title, sel, multi, select, hide, rename, mo
   if (b.eyebrow) rows.push(row({ k: 'eb', s: { block: b.id, el: 'eyebrow' }, depth: 1, icon: <Tag {...I} />, name: clip(b.eyebrow) }));
   if (b.heading) rows.push(row({ k: 'hd', s: { block: b.id, el: 'heading' }, depth: 1, icon: <Heading {...I} />, name: clip(b.heading) }));
   if (b.body) rows.push(row({ k: 'bd', s: { block: b.id, el: 'body' }, depth: 1, icon: <Type {...I} />, name: clip(b.body) }));
+  for (const x of b.extras || []) rows.push(row({ k: 'x' + x.id, s: { block: b.id, el: 'x-' + x.id }, depth: 1, icon: x.kind === 'button' ? <RectangleHorizontal {...I} /> : x.kind === 'heading' ? <Heading {...I} /> : <Type {...I} />, name: clip(x.text || 'Text') }));
+  // The section's pictures: each a frame filled with its image (an empty one waits for one)
+  (b.media || []).forEach((m, k) => rows.push(row({ k: 'm' + k, s: { block: b.id, el: `img:${k}` }, depth: 1, icon: m.path ? <ImageIcon {...I} /> : <Frame {...I} />, name: m.caption ? clip(m.caption, 28) : `${m.video ? 'Video' : m.path ? 'Image' : 'Frame'} ${k + 1}` })));
   // The frames sit inside their auto layout (or grid, or carousel), which can be selected on its own
   const group = ['columns', 'grid', 'carousel'].includes(b.kind) && items.length > 0;
   const groupOpen = open.__group !== false;

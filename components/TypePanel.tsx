@@ -40,7 +40,14 @@ export function TypePanel({ style, setStyle, sys, auto, fonts, onAddFont, palett
   const [hexDraft, setHexDraft] = useState(hex);
   useEffect(() => setHexDraft(hex), [hex]);
 
+  // Figma's order for text: appearance, typography, then fill
   return <>
+    <section className="dp-sec tx" aria-label="Appearance">
+      <p className="dp-h">Appearance<span className="dp-h-x"><button type="button" className={'tx-ic' + (style.opacity === 0 ? ' on' : '')} onClick={() => setStyle({ opacity: style.opacity === 0 ? undefined : 0 })} aria-label={style.opacity === 0 ? 'Show' : 'Hide'} data-tip={style.opacity === 0 ? 'Show' : 'Hide'}><Eye {...I} /></button></span></p>
+      <div className="tx-2 tx-lab"><span>Opacity</span><span /></div>
+      <div className="tx-2"><label className="tx-in tx-unit"><span className="tx-glyph" aria-hidden>▦</span><input type="number" min={0} max={100} step={5} value={style.opacity ?? 100} onChange={(e) => { const n = Math.max(0, Math.min(100, Number(e.target.value) || 0)); setStyle({ opacity: n === 100 ? undefined : n }, 'opacity'); }} aria-label="Opacity in percent" /><i>%</i></label><span /></div>
+    </section>
+
     <section className="dp-sec tx" aria-label="Typography">
       <p className="dp-h">Typography<span className="dp-h-x" ref={pickRef} style={{ position: 'relative' }}>
         <button type="button" className="tx-ic" onClick={() => setPick(!pick)} aria-label="Text styles" data-tip="Text styles" aria-expanded={pick}><LayoutGrid {...I} /></button>
@@ -96,12 +103,6 @@ export function TypePanel({ style, setStyle, sys, auto, fonts, onAddFont, palett
         <label className="tx-alpha"><input type="number" min={0} max={100} value={style.alpha ?? 100} onChange={(e) => { const n = Math.max(0, Math.min(100, Number(e.target.value) || 0)); setStyle({ alpha: n === 100 ? undefined : n }, 'alpha'); }} aria-label="Fill opacity" disabled={!style.color} /><i>%</i></label>
       </div>
       <div className="dp-chips">{palette.map((c) => <button type="button" key={c.hex} className={'dp-chip' + (style.color?.toUpperCase() === c.hex.toUpperCase() ? ' on' : '')} style={{ background: c.hex }} onClick={() => setStyle({ color: c.hex })} aria-label={`${c.name} ${c.hex}`} title={`${c.name} ${c.hex}`} />)}<button type="button" className="dp-link" onClick={() => setStyle({ color: undefined, alpha: undefined })}>Auto</button></div>
-    </section>
-
-    <section className="dp-sec tx" aria-label="Appearance">
-      <p className="dp-h">Appearance<span className="dp-h-x"><button type="button" className={'tx-ic' + (style.opacity === 0 ? ' on' : '')} onClick={() => setStyle({ opacity: style.opacity === 0 ? undefined : 0 })} aria-label={style.opacity === 0 ? 'Show' : 'Hide'} data-tip={style.opacity === 0 ? 'Show' : 'Hide'}><Eye {...I} /></button></span></p>
-      <div className="tx-2 tx-lab"><span>Opacity</span><span /></div>
-      <div className="tx-2"><label className="tx-in tx-unit"><span className="tx-glyph" aria-hidden>▦</span><input type="number" min={0} max={100} step={5} value={style.opacity ?? 100} onChange={(e) => { const n = Math.max(0, Math.min(100, Number(e.target.value) || 0)); setStyle({ opacity: n === 100 ? undefined : n }, 'opacity'); }} aria-label="Opacity in percent" /><i>%</i></label><span /></div>
     </section>
   </>;
 }

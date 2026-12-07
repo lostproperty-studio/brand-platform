@@ -1207,6 +1207,12 @@ p.tc-sentence, div.tc-sentence, h1.tc-sentence, h2.tc-sentence, h3.tc-sentence {
 .dp-sec { padding: 12px 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .dp-sec + .dp-sec { border-top: 1px solid var(--line); }
 .dp-h { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 12px; color: #000; }
+.dp-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; gap: 8px; padding: 12px 12px 10px; background: #fff; border-bottom: 1px solid var(--line); }
+.dp-top-t { margin: 0; font-size: 13px; font-weight: 600; color: #000; }
+.dp-top-s { color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dp-top + .dp-sec { border-top: 0; }
+.dp-pos { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dp-pos .dp-seg button:disabled { opacity: .35; cursor: default; }
 .dp-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 30px; }
 .dp-lab { color: var(--mute); }
 .dp-ctl { display: flex; align-items: center; gap: 6px; min-width: 0; }

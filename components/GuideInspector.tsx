@@ -2,13 +2,14 @@
 import type { Block, BlockKind, GuideChapter } from '@/lib/portal/guide';
 import { fillMedia, itemEls, ratioOf, type BlockItem, type BoxAlign, type BoxStyle, type FrameLook, type ItemEl, type TextStyle } from '@/lib/figma/blocks';
 import { KINDS, KindIcon, convert } from '@/components/GuideEditor';
+import { layoutLabel } from '@/components/SectionLayouts';
 import { CHAPTER, type Sel, type ToolbarFont } from '@/components/GuideDock';
 import { TypePanel } from '@/components/TypePanel';
 import { FramePanel } from '@/components/FramePanel';
 import { ScaleSelect, SpaceCtl } from '@/components/GuideStyles';
 import type { GuideSystem, SpaceRule, TypeId } from '@/lib/guideSystem';
 import {
-  AlignEndHorizontal, AlignCenterHorizontal, AlignStartHorizontal, ArrowLeft, ArrowRight, Captions, Copy, GalleryHorizontal, ImageOff, ImagePlus,
+  AlignEndHorizontal, AlignCenterHorizontal, AlignStartHorizontal, AlignStartVertical, AlignCenterVertical, AlignEndVertical, ArrowLeft, ArrowRight, Captions, Copy, GalleryHorizontal, ImageOff, ImagePlus,
   ImageUp, Images, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, MousePointerClick, PanelLeft, PanelRight, Plus, RectangleHorizontal, Scan, Sparkles, Square, SquareDashed,
   Trash2, UnfoldVertical, Type, Columns3, Rows3, Palette, Shapes, Ban, Video, Image as ImageIcon, type LucideIcon
 } from 'lucide-react';
@@ -64,6 +65,26 @@ function Sec({ title, icon, children, extra }: { title: string; icon?: React.Rea
   return <section className="dp-sec" aria-label={title}><p className="dp-h">{icon}{title}{extra ? <span className="dp-h-x">{extra}</span> : null}</p>{children}</section>;
 }
 
+/** What's selected, as Figma titles it: a frame (which may hold other frames, and may have auto layout on) or text */
+function Head({ title, sub }: { title: string; sub?: string }) {
+  return <header className="dp-top"><p className="dp-top-t">{title}</p>{sub ? <span className="dp-top-s">{sub}</span> : null}</header>;
+}
+type Ax = 'start' | 'center' | 'end';
+/** Position: where the selection sits in the frame around it. As in Figma's auto layout, this sets the parent frame's
+ *  alignment, so everything in that frame moves together. Only the directions the parent can take are shown. */
+type Axis = { value?: string; set: (v: Ax) => void; only?: Ax[] };
+function PosSec({ x, y }: { x?: Axis; y?: Axis }) {
+  if (!x && !y) return null;
+  const btn = (axis: typeof x, v: Ax, label: string, Ic: LucideIcon) => <button type="button" key={label} role="radio" aria-checked={axis?.value === v} className={axis?.value === v ? 'on' : ''} onClick={() => axis?.set(v)} disabled={!axis || (!!axis.only && !axis.only.includes(v))} aria-label={label} data-tip={label}><Ic {...I} /></button>;
+  return <section className="dp-sec tx" aria-label="Position"><p className="dp-h">Position</p>
+    <div className="tx-lab">Alignment</div>
+    <div className="dp-pos">
+      <div className="dp-seg" role="radiogroup" aria-label="Horizontal alignment">{btn(x, 'start', 'Align left', AlignStartVertical)}{btn(x, 'center', 'Align horizontal centres', AlignCenterVertical)}{btn(x, 'end', 'Align right', AlignEndVertical)}</div>
+      <div className="dp-seg" role="radiogroup" aria-label="Vertical alignment">{btn(y, 'start', 'Align top', AlignStartHorizontal)}{btn(y, 'center', 'Align vertical centres', AlignCenterHorizontal)}{btn(y, 'end', 'Align bottom', AlignEndHorizontal)}</div>
+    </div>
+  </section>;
+}
+
 /** The text style a text has when none is chosen: the one its place in the layout gives it */
 export function autoType(b: Block | null, el: string, it?: BlockItem): TypeId {
   if (!b) return el === 'title' ? 'h1' : el === 'lede' ? 'h5' : 'caption';
@@ -115,7 +136,7 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
   // The chapter's label, title and introduction
   if (sel?.block === CHAPTER && sel.el && setChStyle) {
     const style = ch.styles?.[sel.el] || {};
-    return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>{typeSec(style, autoType(null, sel.el), (p, key) => setChStyle(sel.el!, clean({ ...style, ...p }), key))}</aside>;
+    return <aside className="dp" aria-label="Design panel" onMouseDown={keep}><Head title="Text" sub={({ title: 'Chapter title', lede: 'Introduction', kicker: 'Label' } as Record<string, string>)[sel.el] || undefined} />{typeSec(style, autoType(null, sel.el), (p, key) => setChStyle(sel.el!, clean({ ...style, ...p }), key))}</aside>;
   }
   const b = sel ? ch.blocks.find((x) => x.id === sel.block) : undefined;
   if (!b || !sel) return <aside className="dp" aria-label="Design panel"><div className="dp-empty"><MousePointerClick size={20} strokeWidth={1.5} aria-hidden /><p>Select a section, frame, text or image. This panel shows what you can change about it.</p><button type="button" className="dp-act" onClick={() => openStyles()}><Palette {...I} />Text styles and spacing</button></div></aside>;
@@ -139,6 +160,14 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
   const isText = !!el && el !== 'items' && !isImg && !spacerEl && itemElKind !== 'frame' && itemElKind !== 'icon' && itemElKind !== 'button' && !(el.startsWith('x-') && b.extras?.some((x) => 'x-' + x.id === el && x.kind === 'button'));
   const span = b.kind === 'grid' ? Math.min(gcols, it?.w || 2) : Math.min(cols, it?.w || 1);
   const kindLabel = b.kind === 'columns' ? 'Auto layout' : KINDS.find(([k]) => k === b.kind)?.[1] || 'Section';
+  // Position: the alignment of the frame around the selection
+  const inItem = (): { x: Axis; y: Axis } | null => {
+    if (!it) return null; const a = it.align || b.boxAlign || {};
+    return { x: { value: a.x || 'start', set: (v) => setItem({ align: { ...a, x: v } }) }, y: { value: a.y === 'between' ? undefined : a.y || 'start', set: (v) => setItem({ align: { ...a, y: v } }) } };
+  };
+  const inSection = (): { x?: Axis; y?: Axis } => ({ x: { value: b.align === 'center' ? 'center' : 'start', set: (v) => set({ align: v === 'center' ? 'center' : undefined }), only: ['start', 'center'] } });
+  const itemPos = (): { y?: Axis } => (b.kind === 'columns' && flow.dir !== 'col' && flow.height === 'hug' ? { y: { value: flow.align || 'start', set: (v) => setFlow({ align: v }) } } : {});
+  const textName = (k: string) => k.includes('.') ? (({ label: 'Label', heading: 'Headline', text: 'Text', body: 'Text' } as Record<string, string>)[itemElKind || ''] || 'Text') : ({ eyebrow: 'Label', heading: 'Headline', body: 'Text' } as Record<string, string>)[k] || (k.startsWith('x-') ? 'Added text' : 'Text');
 
   /** The space above a part of the section: the guide's rule for it, or this section's own */
   const spaceAbove = (part: string) => {
@@ -148,14 +177,17 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
   /** A frame in an auto layout or grid: its size, padding, gap and alignment */
   /** A frame: when it's selected, Figma's sections (auto layout, appearance, fill, stroke); when something inside it
    *  is selected, just how that content sits in it */
-  const frameSec = (full: boolean) => !it ? null : !full ? <Sec title={`Frame ${i! + 1} of ${items.length}`} icon={<Square {...I} />}>
+  const frameSec = (full: boolean) => !it ? null : !full ? <Sec title={`The frame around it · ${it.name || `Frame ${i! + 1}`}`} icon={<Square {...I} />}>
     {b.variant !== 'images' ? <>
       <Row label="Align" hint="How the content sits in this frame. Double-click for space between."><AlignGrid value={it.align || b.boxAlign} set={(a) => setItem({ align: a })} label="Alignment in this frame" /></Row>
       <Row label="Gap" hint="Between the elements in this frame"><SpaceCtl sys={sys} rule="el-gap" own={it.gap ?? b.boxGap} setRule={(px) => setRule('el-gap', px)} setOwn={(px) => setItem({ gap: px }, 'gap')} label="Gap between elements" /></Row>
       {framed ? <Row label="Padding" hint="Inside this frame"><SpaceCtl sys={sys} rule="box-pad" own={it.pad ?? b.pad} setRule={(px) => setRule('box-pad', px)} setOwn={(px) => setItem({ pad: px }, 'pad')} label="Padding" /></Row> : null}
     </> : null}
   </Sec> : <>
-    <Sec title={`Frame ${i! + 1} of ${items.length}`} icon={<Square {...I} />}>
+    {b.variant !== 'images' ? <FramePanel pageColours={pageColours} look={it.look} set={(l, key) => setItem({ look: l }, key && 'look-' + key)} palette={palette} upload={() => pickImage(b.id, `ilook:${i}`)} onMake={onMake ? () => onMake(b.id, `ilook:${i}`, it.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"]`)} sizing={b.kind === 'columns'} hasContent
+      layout={{ align: it.align || b.boxAlign, setAlign: (a) => setItem({ align: a }), gap: it.gap ?? b.boxGap, gapRule: sys.space['el-gap'], setGap: (n) => setItem({ gap: n }, 'gap'), padRule: framed ? sys.space['box-pad'] : 0,
+        alignGrid: <AlignGrid value={it.align || b.boxAlign} set={(a) => setItem({ align: a })} label="Alignment in this frame" /> }} /> : null}
+    <Sec title="Arrange">
     {b.variant !== 'images' ? <Row label="Style" hint="This frame's own style. Same as the set unless you change it."><Seg value={it.box || b.box || (b.kind === 'carousel' ? 'fill' : 'none')} opts={FRAME_STYLES} set={(v) => setItem({ box: v === (b.box || (b.kind === 'carousel' ? 'fill' : 'none')) ? undefined : v })} label="Frame style" /></Row> : null}
     {full && b.kind === 'grid' ? <Row label="Width" hint="Columns this frame spans, or drag its edge"><Step value={span} min={1} max={b.kind === 'grid' ? gcols : cols} set={(n) => setItem({ w: n }, 'w')} label="Columns spanned" suffix={` / ${b.kind === 'grid' ? gcols : cols}`} /><button type="button" className={'dp-pill' + (span === (b.kind === 'grid' ? gcols : cols) ? ' on' : '')} onClick={() => setItem({ w: b.kind === 'grid' ? gcols : cols })}>Fill</button></Row> : null}
     {full && b.kind === 'grid' ? <Row label="Height" hint="Rows this frame spans, or drag its bottom edge"><Step value={it.h || 2} min={1} max={8} set={(n) => setItem({ h: n }, 'h')} label="Rows spanned" /></Row> : null}
@@ -166,9 +198,6 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
         <button type="button" className="dp-act danger" onClick={onDelete}><Trash2 {...I} />Delete <kbd>⌫</kbd></button>
       </div>
     </Sec>
-    {b.variant !== 'images' ? <FramePanel pageColours={pageColours} look={it.look} set={(l, key) => setItem({ look: l }, key && 'look-' + key)} palette={palette} upload={() => pickImage(b.id, `ilook:${i}`)} onMake={onMake ? () => onMake(b.id, `ilook:${i}`, it.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"]`)} sizing={b.kind === 'columns'} hasContent
-      layout={{ align: it.align || b.boxAlign, setAlign: (a) => setItem({ align: a }), gap: it.gap ?? b.boxGap, gapRule: sys.space['el-gap'], setGap: (n) => setItem({ gap: n }, 'gap'), padRule: framed ? sys.space['box-pad'] : 0,
-        alignGrid: <AlignGrid value={it.align || b.boxAlign} set={(a) => setItem({ align: a })} label="Alignment in this frame" /> }} /> : null}
   </>;
 
   /** A frame inside the selected frame; an image one opens the file picker */
@@ -189,6 +218,8 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
     const style: TextStyle = b.styles?.[el] || {};
     const setStyle = (p: Partial<TextStyle>, key?: string) => set({ styles: { ...(b.styles || {}), [el]: clean({ ...style, ...p }) } }, key && `${el}:${key}`);
     return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
+      <Head title="Text" sub={textName(el)} />
+      <PosSec {...(inItem() || inSection())} />
       {typeSec(style, autoType(b, el, it), setStyle, onDelete, it ? { value: (it.align || b.boxAlign)?.y, set: (y) => setItem({ align: { ...(it.align || b.boxAlign || {}), y } }) } : undefined)}
       {it ? frameSec(false) : spaceAbove(partOf(el))}
     </aside>;
@@ -204,6 +235,7 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
     const href = buttonEl.href || '';
     const bad = href && !/^(https?:\/\/|mailto:|tel:|\/|#)/i.test(href);
     return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
+      <Head title="Button" sub={buttonEl.variant === 'link' ? 'Link' : undefined} />
       <Sec title="Button" icon={<RectangleHorizontal {...I} />}>
         <Row label="Style"><Seg value={buttonEl.variant || 'primary'} opts={[['primary', 'Button'], ['link', 'Link']]} set={(v) => setBtn({ variant: v })} label="Button style" /></Row>
         <Row label="Link" hint="Where it goes: a web address, an email (mailto:) or a page in the portal (/resources)"><input className="dp-in" type="url" inputMode="url" value={href} placeholder="https://" onChange={(e) => setBtn({ href: e.target.value.trim() || undefined }, 'href')} onBlur={(e) => { const v = e.target.value.trim(); if (v && !/^(https?:\/\/|mailto:|tel:|\/|#)/i.test(v) && /\./.test(v)) setBtn({ href: 'https://' + v }); }} aria-label="Link" /></Row>
@@ -219,6 +251,7 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
   if (iconEl && it && i !== undefined) {
     const setIcon = (p: Partial<ItemEl>, key?: string) => setItem({ els: (it.els || []).map((e) => (e.id === iconEl.id ? { ...e, ...p } : e)) }, key && 'ic-' + key);
     return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
+      <Head title="Icon" sub={iconEl.icon?.name?.replace(/-/g, ' ')} />
       <Sec title="Icon" icon={<span className="dp-icprev" style={{ color: iconEl.colour }} dangerouslySetInnerHTML={{ __html: iconEl.icon?.svg || '' }} />}>
         <Row label="Icon"><button type="button" className="dp-act" onClick={() => onIcon?.(b.id, i, iconEl.id)}><Shapes {...I} />Replace {iconEl.icon?.name ? `(${iconEl.icon.name})` : ''}</button></Row>
         <Row label="Size"><Px value={iconEl.size} placeholder={32} step={4} set={(n) => setIcon({ size: n }, 'size')} label="Icon size" icon={Square} /></Row>
@@ -233,10 +266,10 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
     const setLook = (l: FrameLook, key?: string) => setItem({ els: (it.els || []).map((e) => (e.id === frameEl.id ? { ...e, look: l } : e)) }, key && 'fl-' + key);
     const m = fillMedia(frameEl.look) || frameEl.media;
     return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
-      <Sec title={m ? (m.video ? 'Video frame' : 'Image frame') : 'Frame'} icon={<Square {...I} />}>
-        <div className="dp-foot"><button type="button" className="dp-act danger" onClick={onDelete}><Trash2 {...I} />Delete <kbd>⌫</kbd></button></div>
-      </Sec>
+      <Head title="Frame" sub={m ? (m.video ? 'Video fill' : 'Image fill') : `In frame ${i + 1}`} />
+      <PosSec {...inItem()!} />
       <FramePanel pageColours={pageColours} look={frameEl.look} set={setLook} palette={palette} upload={() => pickImage(b.id, `look:${i}:${frameEl.id}`)} onMake={onMake ? () => onMake(b.id, `look:${i}:${frameEl.id}`, frameEl.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"] [data-el="${frameEl.id}"] .fr`)} />
+      <section className="dp-sec"><div className="dp-foot"><button type="button" className="dp-act danger" onClick={onDelete}><Trash2 {...I} />Delete <kbd>⌫</kbd></button></div></section>
     </aside>;
   }
   if (isImg && el) {
@@ -250,29 +283,33 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
       const fm = l.fill && (l.fill.type === 'image' || l.fill.type === 'video') ? l.fill.media : undefined; const { fill: _f, ...rest } = l;
       set({ media: (b.media || []).map((x, n) => (n === k ? { ...x, ...(fm ? { path: fm.path, w: fm.w, h: fm.h, video: fm.video } : {}), look: rest } : x)) }, 'mlook'); };
     return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
-      <Sec title="Image" icon={<ImagePlus {...I} />}>
+      <Head title="Frame" sub={m?.video ? 'Video fill' : m && !m.path ? 'Empty, waiting for an image' : 'Image fill'} />
+      {it ? <PosSec {...inItem()!} /> : null}
+      {m && look ? <FramePanel pageColours={pageColours} look={look} set={setMediaLook} palette={palette} upload={() => pickImage(b.id, k!)} sizing={false} /> : null}
+      <Sec title="Picture">
         <div className="dp-btns dp-btns-row">
           <button type="button" onClick={() => pickImage(b.id, k !== undefined ? k : `item:${i}`)} aria-label="Replace image" data-tip="Replace ⇧⌘K"><ImageUp {...I} /></button>
           {m ? <button type="button" disabled={m.caption !== undefined} onClick={() => set({ media: (b.media || []).map((x, n) => (n === k ? { ...x, caption: '' } : x)) })} aria-label="Add a caption" data-tip="Caption"><Captions {...I} /></button> : null}
           <button type="button" className="danger" onClick={onDelete} aria-label="Delete image" data-tip="Delete ⌫"><ImageOff {...I} /></button>
         </div>
       </Sec>
-      {m && look ? <FramePanel pageColours={pageColours} look={look} set={setMediaLook} palette={palette} upload={() => pickImage(b.id, k!)} sizing={false} /> : null}
       {it ? frameSec(false) : spaceAbove('media')}
     </aside>;
   }
 
   if (spacerEl && it) return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
+    <Head title="Spacer" sub={`In frame ${i! + 1}`} />
     <Sec title="Spacer" icon={<UnfoldVertical {...I} />}><Row label="Height"><ScaleSelect value={spacerEl.size ?? 28} set={(n) => setItem({ els: (it.els || []).map((e) => (e.id === spacerEl.id ? { ...e, size: n } : e)) }, 'spacer')} label="Spacer height" /></Row></Sec>
     {frameSec(false)}
   </aside>;
 
-  if (it) return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>{frameSec(true)}</aside>;
+  if (it) return <aside className="dp" aria-label="Design panel" onMouseDown={keep}><Head title="Frame" sub={`${it.name || `Frame ${i! + 1}`} · ${i! + 1} of ${items.length}`} /><PosSec {...itemPos()} />{frameSec(true)}</aside>;
 
   // The whole section
   return (
     <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
-      <Sec title={kindLabel} icon={<KindIcon k={b.kind} />}>
+      <Head title="Frame" sub={`Section · ${layoutLabel(b)}`} />
+      <Sec title={itemish && b.variant !== 'images' ? 'Auto layout' : 'Layout'} icon={<KindIcon k={b.kind} />}>
         {itemish ? <Row label="Layout"><Seg value={b.kind} opts={LAYOUTS} set={(k) => set(convert(b, k))} label="Layout" /></Row>
           : <Row label="Layout"><select className="dp-select" value={b.kind} onChange={(e) => set(convert(b, e.target.value as BlockKind))} aria-label="Layout">{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Row>}
         {b.kind === 'columns' ? <>
@@ -298,15 +335,14 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
         </> : null}
         {['text', 'media', 'image', 'columns', 'grid', 'swatches'].includes(b.kind) ? <Row label="Headline" hint="Beside: the headline and introduction sit in a narrow column to the left of the rest"><Seg value={b.aside ? 'beside' : 'above'} opts={[['above', 'Above'], ['beside', 'Beside']]} set={(v) => set({ aside: v === 'beside' || undefined })} label="Where the headline sits" /></Row> : null}
         {b.kind === 'swatches' ? <Row label="Colours"><Seg value={b.swatchStyle || 'chips'} opts={[['chips', 'Chips'], ['panels', 'Panels']]} set={(v) => set({ swatchStyle: v === 'panels' ? v : undefined })} label="Colour style" /></Row> : null}
-      </Sec>
-
-      {itemish && b.variant !== 'images' ? <Sec title="Spacing">
+        {itemish && b.variant !== 'images' ? <>
         <Row label="Gap" hint="Between frames"><SpaceCtl sys={sys} rule="box-gap" own={b.gapX} setRule={(px) => setRule('box-gap', px)} setOwn={(px) => set({ gapX: px, gapY: undefined, flow: { ...flow, gap: undefined }, gap: undefined }, 'gapX')} label="Gap between frames" /></Row>
         {framed ? <Row label="Padding" hint="Inside every frame"><SpaceCtl sys={sys} rule="box-pad" own={b.pad} setRule={(px) => setRule('box-pad', px)} setOwn={(px) => set({ pad: px }, 'pad')} label="Padding" /></Row> : null}
         <Row label="Inner gap" hint="Between the elements inside each frame"><SpaceCtl sys={sys} rule="el-gap" own={b.boxGap} setRule={(px) => setRule('el-gap', px)} setOwn={(px) => set({ boxGap: px }, 'boxGap')} label="Gap inside frames" /></Row>
-      </Sec> : null}
+        </> : null}
+      </Sec>
 
-      {itemish && b.variant !== 'images' ? <Sec title="Frames">
+      {itemish && b.variant !== 'images' ? <Sec title="Frames inside">
         <Row label="Style"><Seg value={b.box || (b.kind === 'carousel' ? 'fill' : 'none')} opts={FRAME_STYLES} set={(v) => set({ box: v })} label="Frame style" /></Row>
         {b.box === 'fill' || (b.kind === 'carousel' && !b.box) ? <Row label="Fill"><Chips palette={palette} value={b.boxBg} set={(boxBg) => set({ boxBg })} none="Tint" /></Row> : null}
         <Row label="Align" hint="How content sits in every frame. Double-click for space between."><AlignGrid value={b.boxAlign} set={(a) => set({ boxAlign: a })} label="Alignment in every frame" /></Row>
