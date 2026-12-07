@@ -50,7 +50,7 @@ export type Package = {
   /** Kit files (served from the kit) and studio uploads */
   kitFiles: KitFileRow[]; uploads: PkgFile[];
   count: number; formats: string[]; bytes: number;
-  /** Can be downloaded now (its brief part is Ready, or it's generated, or it's studio preview) */
+  /** Can be downloaded now: always, once published (kept for older callers) */
   ready: boolean; status?: string;
   empty: boolean; hidden: boolean; core: boolean; drafted: boolean; custom: boolean; enabled: boolean;
   images: PreviewImage[]; cover?: string;
@@ -85,15 +85,17 @@ export async function resolvePackages(opts: { files: KitFileRow[]; content: unkn
     const generated = d.kind === 'colours' ? opts.colours.length > 0 : d.kind === 'avatars' ? opts.hasLogo && opts.colours.length > 0 && !uploads.length : false;
     const count = kitFiles.length + uploads.length + (d.kind === 'colours' && opts.colours.length ? 4 : 0) + (d.kind === 'avatars' && generated ? Math.min(3, opts.colours.length) : 0);
     const fontsNamed = d.kind === 'fonts' && opts.fonts.some((f) => f.name);
-    const partStatus = kitFiles[0]?.partStatus;
-    const ready = opts.preview || !kitFiles.length || kitFiles.every((f) => f.partStatus === 'ready');
+    // Downloadable as soon as it's published with files in it. (It used to wait until the brief marked the files'
+    // deliverable Ready, so published files could show "In production" to clients; publishing is the sign-off.)
+    const ready = true;
     const formats = [...new Set([...kitFiles.map((f) => ext(f.path)), ...uploads.map((u) => ext(u.name)), ...(d.kind === 'colours' ? ['ASE', 'CSS', 'JSON'] : []), ...(d.kind === 'avatars' && generated ? ['SVG'] : [])])].filter(Boolean).slice(0, 5);
     // Taken out by the studio stays out, files or not; otherwise a package with files is on
-    const enabled = d.drafted ? (s.enabled === false ? false : !!s.enabled || kitFiles.length + uploads.length > 0) : true;
+    // Built from the kit (tokens, guidelines as text, templates): off until the studio has checked it and switched it on
+    const enabled = d.drafted ? (s.enabled === false ? false : !!s.enabled || kitFiles.length + uploads.length > 0) : d.section === 'builders' ? s.enabled === true : true;
     return {
       id: d.id, kind: d.kind, section: d.section, title: s.title || d.title, purpose: s.purpose ?? d.purpose,
       kitFiles, uploads, count, formats, bytes: uploads.reduce((n, u) => n + u.bytes, 0),
-      ready, status: ready ? undefined : partStatus,
+      ready,
       empty: count === 0 && !fontsNamed, hidden: !!s.hidden, core: !!d.core, drafted: !!d.drafted, custom: d.kind === 'custom', enabled,
       images: [], cover: s.cover, owner: s.owner, note: s.note, refreshedAt: s.refreshedAt, refreshedRev: s.refreshedRev
     };

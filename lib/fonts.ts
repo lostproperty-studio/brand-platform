@@ -59,3 +59,21 @@ export function fontFaceCss(fonts: ProjectFont[], urls: Record<string, string>) 
   const vars = fonts.map((f) => `--font-${f.role}: "brand-${f.role}", ${JSON.stringify(f.name || 'sans-serif')}, sans-serif;`).join(' ');
   return rules.join('\n') + (vars ? `\n:root { ${vars} }` : '');
 }
+
+/** A readable name for a typeface in tokens and CSS variables. The three standard roles keep their names (display,
+ *  body, caption); a typeface added in the Typefaces tab has an internal id (font-mwc7vivq), so it's named after its
+ *  label, or its family when the label is still the default "Typeface 2". Unique within the list. */
+export function fontKeys(fonts: { role: string; label?: string; usage?: string; name?: string }[]): Record<string, string> {
+  const slug = (t: string) => t.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const out: Record<string, string> = {}; const used = new Set<string>();
+  for (const f of fonts) if (DEFAULT_ROLES.some((r) => r.role === f.role)) { out[f.role] = f.role; used.add(f.role); }
+  for (const f of fonts) {
+    if (out[f.role]) continue;
+    const label = f.label ?? f.usage ?? '';
+    const base = (!/^typeface \d+$/i.test(label.trim()) && slug(label)) || slug(f.name || '') || 'typeface';
+    let k = base, n = 2;
+    while (used.has(k)) k = `${base}-${n++}`;
+    out[f.role] = k; used.add(k);
+  }
+  return out;
+}
