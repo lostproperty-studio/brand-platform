@@ -19,6 +19,10 @@ export type PackageSettings = { title?: string; purpose?: string; hidden?: boole
   /** Files the studio took out: kit paths and Figma file names, so a re-import doesn't bring them back */ excluded?: string[];
   /** Uploads taken out, kept a while so they can be put back */ removed?: PkgFile[] };
 export type PackageMap = Record<string, PackageSettings>;
+/** Packages built from the kit (design tokens, guidelines as text, templates). The kit makes them for every brand,
+ *  so they reach clients (portal, Ask and the AI connector) only once the studio has switched them on in Resources. */
+export const BUILDER_KINDS = ['tokens', 'guidelines', 'templates'] as const;
+export const builderOn = (content: unknown, kind: string) => { const s = ((content as { packages?: PackageMap } | null)?.packages || {})[kind]; return s?.enabled === true && !s.hidden; };
 export type Section = 'brand' | 'elements' | 'builders' | 'team';
 
 type Def = { kind: PackageKind; section: Section; title: string; purpose: string; core?: boolean; drafted?: boolean; kit?: RegExp; part?: string };
