@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, ChevronRight, Download, Eye, EyeOff, Grid3x3, Keyboard, Link2, Link2Off, Loader2, Redo2, RotateCcw, Rows3, Undo2 } from 'lucide-react';
 import type { Block, Guide } from '@/lib/portal/guide';
 import { defaultSystem, type GuideSystem, type SpaceRule } from '@/lib/guideSystem';
-import { itemEls } from '@/lib/figma/blocks';
+import { groupOf, groupTexts, itemEls, textPart, ungroupTexts } from '@/lib/figma/blocks';
 import {
   SLIDE_H, SLIDE_W, STYLE_IDS, STYLE_USE, areaBox, blockImages, cellAt, headerParts, canBecome, defaultStyles, diffBlock, logoFor, mergeBlock, ovEntries, readPdf, resolveStyles, slideSpec, toV2, slideSysCss, tidyOv, visibleBlock,
   type Area, type BlockOv, type Fit, type HeadLayout, type Pos, type KitLogo, type Look, type LogoPlace, type PdfCase, type PdfSettings, type PdfStyle, type SlideOverrides, type StyleId, type VAlign
@@ -33,6 +33,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const [cfg, setCfg] = useState<PdfSettings>(() => readPdf(content, colours));
   const [sel, setSel] = useState('title');
   const [dsel, setDsel] = useState<Sel | null>(null);
+  const [multi, setMulti] = useState<Sel[]>([]);
   const [tab, setTab] = useState<'design' | 'doc'>('design');
   const [keysOpen, setKeysOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
@@ -91,7 +92,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const skipKey = cur.kind === 'divider' ? cur.chapter : cur.kind === 'section' ? cur.block : null;
   const toggleSkip = (id: string) => save({ ...cfg, skip: skip.has(id) ? [...skip].filter((x) => x !== id) : [...skip, id] });
   // A new slide selects its content frame (a title slide or divider, the slide itself)
-  useEffect(() => { setDsel(cur.kind === 'section' ? { block: cur.block } : null); }, [cur.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setDsel(cur.kind === 'section' ? { block: cur.block } : null); setMulti([]); }, [cur.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sys0 = useMemo(() => system || defaultSystem({}), [system]);
   const sys: GuideSystem = useMemo(() => ({ ...sys0, space: { ...sys0.space, ...cfg.space } }), [sys0, cfg.space]);
@@ -190,7 +191,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
 
   // ---------- Selecting on the slide, as in the guideline editor
   const boxRef = useRef<HTMLDivElement>(null);
-  const [rects, setRects] = useState<{ sel: Rect | null; hover: Rect | null; marks: Rect[] }>({ sel: null, hover: null, marks: [] });
+  const [rects, setRects] = useState<{ sel: Rect | null; hover: Rect | null; marks: Rect[]; multi?: Rect[] }>({ sel: null, hover: null, marks: [] });
   const hoverNode = useRef<HTMLElement | null>(null);
   const visibleMedia = (b: Block) => (b.media || []).map((m, k) => ({ m, k })).filter(({ m }) => m.path && allUrls[m.path]).map(({ k }) => k);
   const itemNodes = (z: Element | null) => (z ? [...z.querySelectorAll<HTMLElement>('.gi, .gc-card')] : []);
@@ -214,6 +215,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     const fig = t.closest<HTMLElement>('.gb-fig');
     if (fig && z.contains(fig)) { const k = [...z.querySelectorAll('.gb-fig')].indexOf(fig); const orig = visibleMedia(shown)[k]; if (orig !== undefined) return { block, el: `img:${orig}` }; }
     const part = t.closest<HTMLElement>('[data-part^="x-"]'); if (part) return { block, el: part.dataset.part };
+    const grp = t.closest<HTMLElement>('[data-group]'); if (grp && !t.closest('.gb-part')) return { block, el: 'grp:' + grp.dataset.group };
     if (t.closest('.gb-stmt-h, .gb-h')) return { block, el: 'heading' };
     if (t.closest('.gb-eb')) return { block, el: 'eyebrow' };
     if (t.closest('.gb-body')) return { block, el: 'body' };
@@ -236,6 +238,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     if (el === 'items') { const g = z?.querySelector<HTMLElement>('.gb-columns, .gb-grid, .gc-track'); return g ? [g] : []; }
     const field = root.querySelector<HTMLElement>(`[data-pdf-field="${CSS.escape(el)}"]`); if (field) return [field];
     if (el.startsWith('img:')) { const k = visibleMedia(shown).indexOf(Number(el.slice(4))); const f = z?.querySelectorAll<HTMLElement>('.gb-fig')[k]; return f ? [f] : []; }
+    if (el.startsWith('grp:')) { const g = z?.querySelector<HTMLElement>(`[data-group="${CSS.escape(el.slice(4))}"]`); return g ? [g] : []; }
     if (el.startsWith('x-')) { const p = z?.querySelector<HTMLElement>(`[data-part="${CSS.escape(el)}"]`); return p ? [p] : []; }
     const sel0 = el === 'heading' ? '.gb-stmt-h, .gb-h' : el === 'eyebrow' ? '.gb-eb' : '.gb-body';
     const n = [...(z?.querySelectorAll<HTMLElement>(sel0) || [])].find((x) => !x.closest('.gi, .gc-card'));
@@ -261,15 +264,19 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       }
       document.querySelectorAll('[data-sel-on]').forEach((n) => n.removeAttribute('data-sel-on'));
       const ns = nodesFor(dsel); if (ns[0]) ns[0].setAttribute('data-sel-on', '');
-      setRects((p) => ({ ...p, sel: rectOf(ns), marks }));
+      const multiR = multi.map((m0) => rectOf(nodesFor(m0))).filter((r): r is Rect => !!r);
+      setRects((p) => ({ ...p, sel: rectOf(ns), marks, multi: multiR }));
     };
     measure();
     const t = setTimeout(measure, 120); document.fonts?.ready.then(measure);
     return () => clearTimeout(t);
-  }, [dsel, cfg, cur.id, entries]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dsel, multi, cfg, cur.id, entries]); // eslint-disable-line react-hooks/exhaustive-deps
   const onDown = (e: React.MouseEvent) => {
     if (cur.kind !== 'section' || (e.target as HTMLElement).closest('.pd3-chip, .pd3-place')) return;
-    e.preventDefault(); setDsel(selAt(e.target as HTMLElement)); setTab('design');
+    e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); const s0 = selAt(e.target as HTMLElement);
+    // Shift adds texts to the selection, to group them with ⌘G
+    if (e.shiftKey && s0?.el && dsel?.el && textPart(s0.el) && textPart(dsel.el)) { const base = multi.length ? multi : [dsel]; const has = base.some((x) => x.el === s0.el); setMulti(has ? base.filter((x) => x.el !== s0.el) : [...base, s0]); setDsel(s0); setTab('design'); return; }
+    setMulti([]); setDsel(s0); setTab('design');
   };
   const onMove = (e: React.MouseEvent) => {
     if (cur.kind !== 'section' || drag.current) return;
@@ -286,6 +293,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     if (s.item !== undefined) return ['columns', 'grid', 'carousel'].includes(shown.kind) ? { block: s.block, el: 'items' } : { block: s.block };
     if (s.el === HEAD) return null;
     if (s.el && (s.el === 'eyebrow' || s.el === 'heading' || s.el === 'body') && hasHeadFrame && headFields[s.el]) return { block: s.block, el: HEAD };
+    if (s.el && !s.el.startsWith('grp:')) { const g = groupOf(shown, textPart(s.el)); if (g) return { block: s.block, el: 'grp:' + g.id }; }
     if (s.el) return { block: s.block };
     return null;
   };
@@ -344,12 +352,21 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       const cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       if (keysOpen && e.key === 'Escape') { setKeysOpen(false); return; }
       if (cmd && !typing && (k === 'z' || k === 'y')) { e.preventDefault(); step(k === 'z' && !e.shiftKey ? 'undo' : 'redo'); return; }
-      if (typing || t.closest('.pd2-film')) return;
+      if (typing || (t.closest('.pd2-film') && e.key.startsWith('Arrow'))) return;
       if (e.key === '?') { setKeysOpen((o) => !o); return; }
       if (cmd && e.shiftKey && k === 'h' && skipKey) { e.preventDefault(); toggleSkip(skipKey); return; }
       if (cur.kind !== 'section' || !shown) return;
+      if (cmd && k === 'g') {
+        e.preventDefault();
+        if (e.shiftKey) { const id = dsel?.el?.startsWith('grp:') ? dsel.el.slice(4) : groupOf(shown, textPart(dsel?.el))?.id; if (id) { editBlock(shown.id, { groups: ungroupTexts(shown, id) }); setDsel({ block: shown.id }); } return; }
+        const r = groupTexts(shown, (multi.length ? multi : dsel ? [dsel] : []).map((x) => x.el || ''));
+        if (r) { editBlock(shown.id, { groups: r.groups }); setMulti([]); setDsel({ block: shown.id, el: 'grp:' + r.id }); } else setMsg('Shift-click two or more texts in the content, then ⌘G to group them.');
+        return;
+      }
+      if (e.key === 'Escape' && multi.length) { setMulti([]); return; }
       if (e.key === 'Escape' || (e.key === 'Enter' && e.shiftKey)) { e.preventDefault(); setDsel(parentOf(dsel)); setTab('design'); return; }
       if (e.key === 'Enter' && !cmd) { const c = childOf(dsel); if (c) { e.preventDefault(); setDsel(c); setTab('design'); } return; }
+      if ((e.key === 'Backspace' || e.key === 'Delete') && dsel?.el?.startsWith('grp:')) { e.preventDefault(); editBlock(shown.id, { groups: ungroupTexts(shown, dsel.el.slice(4)) }); setDsel({ block: shown.id }); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && dsel && (dsel.item !== undefined || (dsel.el && dsel.el !== HEAD && dsel.el !== 'items'))) { e.preventDefault(); hideSel(); return; }
       if (cmd && (e.key === '[' || e.key === ']') && dsel?.item !== undefined) {
         e.preventDefault(); const items = [...(shown.items || [])]; const n = dsel.item; const to = Math.max(0, Math.min(items.length - 1, n + (e.key === ']' ? 1 : -1))); if (to === n) return;
@@ -403,7 +420,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   // ---------- Design: the guideline editor's panel for what's selected, over the linked master
   const fontsTb: ToolbarFont[] = fonts.map((f) => ({ role: f.role, label: f.name, name: f.name, weights: f.weights || [] }));
   const selItem = dsel?.item !== undefined ? shown?.items?.[dsel.item] : undefined;
-  const elKind = (() => { const el = dsel?.el; if (!el || el === 'items' || el === HEAD) return null; if (el.startsWith('img:') || el.startsWith('itemimg:')) return 'image'; if (el.includes('.')) { const eid = el.split('.')[1]; const e = selItem ? itemEls(selItem).find((x) => x.id === eid) : undefined; return e?.kind === 'image' || (e?.kind === 'frame' && e.look?.fill && e.look.fill.type !== 'colour' && e.look.fill.type !== 'gradient') ? 'image' : e?.kind === 'frame' || e?.kind === 'spacer' ? 'frame' : e?.kind === 'icon' ? 'icon' : 'text'; } return 'text'; })();
+  const elKind = (() => { const el = dsel?.el; if (!el || el === 'items' || el === HEAD || el.startsWith('grp:')) return null; if (el.startsWith('img:') || el.startsWith('itemimg:')) return 'image'; if (el.includes('.')) { const eid = el.split('.')[1]; const e = selItem ? itemEls(selItem).find((x) => x.id === eid) : undefined; return e?.kind === 'image' || (e?.kind === 'frame' && e.look?.fill && e.look.fill.type !== 'colour' && e.look.fill.type !== 'gradient') ? 'image' : e?.kind === 'frame' || e?.kind === 'spacer' ? 'frame' : e?.kind === 'icon' ? 'icon' : 'text'; } return 'text'; })();
   const crumbs = !shown || !dsel ? [] : [
     { label: shown.kind === 'columns' ? 'Auto layout' : shown.kind[0].toUpperCase() + shown.kind.slice(1), sel: { block: shown.id } as Sel },
     ...(dsel.item !== undefined ? [{ label: `Frame ${dsel.item + 1}`, sel: { block: shown.id, item: dsel.item } as Sel }] : []),
@@ -422,7 +439,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const others = entries.filter((e) => !mine.includes(e));
   const dropEntry = (id: string) => { const e = entries.find((x) => x.id === id); if (e && ov.block) setBlockOv(e.drop(ov.block)); };
   const chEntry = (e: (typeof entries)[number]) => <li key={e.id}><span><i aria-hidden />{e.group !== 'Section' && e.group !== 'Text' ? <b>{e.group} · </b> : null}{e.label}</span><button type="button" className="pd2-reset" onClick={() => dropEntry(e.id)} aria-label={`Reset ${e.label.toLowerCase()} to the guidelines`} title="Back to the guidelines"><RotateCcw {...I} size={13} /></button></li>;
-  const layersEl = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: '4px 10px' }}><b className="pd2-lh" style={{ display: 'block', padding: '4px 0' }}>Layers</b>Title slides and dividers have no layers. Click their words to change them; their colours are in Design.</p> : <div className="pd3-layers"><LayersPanel block={shown} title={`Content · ${crumbs[0]?.label || 'Section'}`} sel={dsel} multi={[]} select={(s0) => { setDsel(s0); setTab('design'); }}
+  const layersEl = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: '4px 10px' }}><b className="pd2-lh" style={{ display: 'block', padding: '4px 0' }}>Layers</b>Title slides and dividers have no layers. Click their words to change them; their colours are in Design.</p> : <div className="pd3-layers"><LayersPanel block={shown} title={`Content · ${crumbs[0]?.label || 'Section'}`} sel={dsel} multi={multi} select={(s0, shift) => { if (shift && s0.el && textPart(s0.el) && dsel?.el && textPart(dsel.el)) { const base = multi.length ? multi : [dsel]; setMulti(base.some((x) => x.el === s0.el) ? base.filter((x) => x.el !== s0.el) : [...base, s0]); } else setMulti([]); setDsel(s0); setTab('design'); }}
       slide={{ name: `Slide ${cur.page || ''}`.trim(), on: !dsel, select: () => { setDsel(null); setTab('design'); }, head: hasHeadFrame ? { el: HEAD, fields: (['eyebrow', 'heading', 'body'] as const).filter((f) => headFields[f]) } : undefined }}       hide={(at, hidden) => { if (!hidden) return; const it = shown.items?.[at.i]; hideSel(at.el && it ? { block: shown.id, item: at.i, el: `${it.id}.${at.el}` } : { block: shown.id, item: at.i }); }}       rename={() => setMsg('Layer names come from the guidelines. Rename them there.')}       move={(from, to) => { if (from.el !== undefined || to.el !== undefined || to.pos === 'inside') { setMsg('Moving things between frames changes the guidelines, so do it there.'); return; } const l = [...(shown.items || [])]; const [x] = l.splice(from.i, 1); const at = Math.max(0, Math.min(l.length, to.i - (from.i < to.i ? 1 : 0) + (to.pos === 'after' ? 1 : 0))); l.splice(at, 0, x); editBlock(shown.id, { items: l }); setDsel({ block: shown.id, item: at }); }} /></div>;
   // ---------- A frame placed on the grid: its columns and rows, as numbers, with its size in pixels
   const gridPlace = (which: 'head' | 'body') => { const a = which === 'head' ? spec.headArea : spec.bodyArea; if (!a) return null;
@@ -454,7 +471,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       <ul className="pd3-ch">{[...mine, ...others].map(chEntry)}</ul></details> : null}
     {dsel?.el === HEAD ? headPanel : <Inspector sel={dsel} setSel={setDsel} ch={{ ...curCh, blocks: [shown] }} colours={colours} editBlock={editBlock} pickImage={linkedMsg} sys={sys} setSys={setSys}
       openStyles={() => setTab('doc')} onDelete={() => hideSel()} fonts={fontsTb} pdf sectionTop={gridPlace('body')} />}
-    {dsel && (dsel.el || dsel.item !== undefined) && dsel.el !== HEAD && dsel.el !== 'items' ? <div className="pd3-leave"><button type="button" className="btn" onClick={() => hideSel()}><EyeOff {...I} />Leave out of the PDF <kbd>⌫</kbd></button></div> : null}
+    {dsel && (dsel.el || dsel.item !== undefined) && dsel.el !== HEAD && dsel.el !== 'items' && !dsel.el?.startsWith('grp:') ? <div className="pd3-leave"><button type="button" className="btn" onClick={() => hideSel()}><EyeOff {...I} />Leave out of the PDF <kbd>⌫</kbd></button></div> : null}
     {cfg.space && Object.keys(cfg.space).length ? <p className="pd2-note" style={{ padding: '0 12px 12px' }}>Spacing rules changed for the PDF are in Document. <button type="button" className="pd3-lnk" onClick={() => save({ ...cfg, space: {} })}>Use the guidelines’ spacing</button></p> : null}
   </div>;
   const slideTab = <>
@@ -614,6 +631,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     return <div className="pd3-ov" aria-hidden={!linkChip}>
     {rects.marks.map((r, i) => <span key={i} className="pd3-mark" style={{ left: r.x + r.w - 5, top: r.y - 5 }} title="Changed in this PDF" />)}
     {rects.hover && (!rects.sel || rects.hover.x !== rects.sel.x || rects.hover.y !== rects.sel.y || rects.hover.w !== rects.sel.w) ? <span className="pd3-hov" style={{ left: rects.hover.x, top: rects.hover.y, width: rects.hover.w, height: rects.hover.h }} /> : null}
+    {(rects.multi || []).map((r, i) => <span key={'m' + i} className="pd3-sel el" style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />)}
     {rects.sel && !bx ? <span className={'pd3-sel' + (dsel?.el ? ' el' : dsel?.item !== undefined ? ' item' : '')} style={{ left: rects.sel.x, top: rects.sel.y, width: rects.sel.w, height: rects.sel.h }} /> : null}
     {bx && a && which ? <div className="pd3-place" style={{ left: bx.left * z, top: bx.top * z, width: bx.width * z, height: bx.height * z }}>
       <span className="pd3-place-tag" onPointerDown={(e) => startDrag(e, which, 'move', z)} title="Drag to move it on the grid">{which === 'head' ? 'Header' : 'Content'} · {areaName(a)}</span>
@@ -622,7 +640,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     </div> : null}
     {linkChip}
   </div>; };
-  const keysList: [string, string][] = [['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['Esc', 'Select the frame around'], ['Enter', 'Select inside'], ['← → ↑ ↓', 'Move the header or content frame on the grid'], ['⇧ + arrows', 'Resize it a column or row'], ['⌫', 'Leave the selection out of the PDF'], ['⌘[  ⌘]', 'Move a frame earlier or later'], ['⇧⌘H', 'Leave this slide out'], ['?', 'These shortcuts']];
+  const keysList: [string, string][] = [['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['Esc', 'Select the frame around'], ['Enter', 'Select inside'], ['← → ↑ ↓', 'Move the header or content frame on the grid'], ['⇧ + arrows', 'Resize it a column or row'], ['⇧ click', 'Add a text to the selection'], ['⌘G  ⇧⌘G', 'Group the selected texts in an auto layout, or ungroup'], ['⌫', 'Leave the selection out of the PDF'], ['⌘[  ⌘]', 'Move a frame earlier or later'], ['⇧⌘H', 'Leave this slide out'], ['?', 'These shortcuts']];
 
   return <div className="pd2-root">
     <style dangerouslySetInnerHTML={{ __html: fontCss + '\n' + typeCss + '\n' + guideCss }} />

@@ -52,7 +52,7 @@ export type ItemOv = { w?: number | null; h?: number | null; align?: BlockItem['
 /** A change to one of the section's pictures, by its stored path */
 export type MediaOv = { look?: FrameLook; hidden?: boolean };
 /** The section-level settings a PDF can change: layout and formatting, never words or pictures */
-export const SECTION_KEYS = ['kind', 'layout', 'cols', 'side', 'textAlign', 'box', 'flow', 'gridCols', 'rowH', 'gap', 'gapX', 'gapY', 'pad', 'boxAlign', 'boxGap', 'boxBg', 'order', 'variant', 'ratio', 'full', 'headSize', 'bodySize', 'bodyCols', 'align', 'bg', 'ink', 'gapBefore', 'aside', 'swatchStyle'] as const;
+export const SECTION_KEYS = ['kind', 'layout', 'cols', 'side', 'textAlign', 'box', 'flow', 'gridCols', 'rowH', 'gap', 'gapX', 'gapY', 'pad', 'boxAlign', 'boxGap', 'boxBg', 'order', 'variant', 'ratio', 'full', 'headSize', 'bodySize', 'bodyCols', 'align', 'bg', 'ink', 'gapBefore', 'aside', 'swatchStyle', 'groups'] as const;
 type SectionKey = typeof SECTION_KEYS[number];
 /** A slide's changes to its section, merged over the guide's section when it's drawn */
 export type BlockOv = { [K in SectionKey]?: Block[K] | null } & {
@@ -361,7 +361,7 @@ const SECTION_LABEL: Partial<Record<SectionKey, string>> = {
   kind: 'Layout', layout: 'Layout', cols: 'Columns', side: 'Image side', textAlign: 'Text beside the image', box: 'Frame style', flow: 'Auto layout', gridCols: 'Grid columns',
   rowH: 'Row height', gap: 'Gap', gapX: 'Gap between frames', gapY: 'Gap between rows', pad: 'Padding in frames', boxAlign: 'Alignment in frames', boxGap: 'Gap inside frames',
   boxBg: 'Frame fill', order: 'Order of parts', variant: 'Carousel slides', ratio: 'Shape', full: 'Width', headSize: 'Headline size', bodySize: 'Text size', bodyCols: 'Text columns',
-  align: 'Alignment', bg: 'Fill', ink: 'Text colour', gapBefore: 'Space between parts', aside: 'Headline beside', swatchStyle: 'Colour style'
+  align: 'Alignment', bg: 'Fill', ink: 'Text colour', gapBefore: 'Space between parts', aside: 'Headline beside', swatchStyle: 'Colour style', groups: 'Grouped texts'
 };
 const ITEM_LABEL: Record<string, string> = { w: 'Width', h: 'Height', align: 'Alignment', gap: 'Gap', pad: 'Padding', box: 'Style', look: 'Fill, stroke and shape', hidden: 'Left out of the PDF' };
 const FIELD: Record<string, string> = { eyebrow: 'Label', heading: 'Headline', body: 'Text', label: 'Label', media: 'Picture' };

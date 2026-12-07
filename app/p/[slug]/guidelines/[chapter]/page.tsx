@@ -12,6 +12,7 @@ import { SubNav } from '@/components/portal/SubNav';
 import { Swatch } from '@/components/portal/Swatch';
 import { systemCss, systemFor } from '@/lib/guideSystem';
 import { blockPaths } from '@/lib/figma/blocks';
+import { canSee, projectStages } from '@/lib/features';
 
 const textOn = (hex: string) => { const n = parseInt(hex.slice(1), 16); const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; return l > 0.6 ? '#000' : '#fff'; };
 const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return `RGB ${n >> 16} ${(n >> 8) & 255} ${n & 255}`; };
@@ -24,7 +25,10 @@ export default async function Chapter({ params }: { params: Promise<{ slug: stri
   const chapters = ctx.snap?.guide?.chapters || [];
   const idx = chapters.findIndex((c) => chapterSlug(c.id) === chapter);
   if (idx < 0) notFound();
-  const c = chapters[idx];
+  const c0 = chapters[idx];
+  // Labs: texts grouped in their own auto layout show only where the release stage allows; otherwise as before
+  const groupsOn = canSee((await projectStages(ctx.project.id).catch(() => null))?.textGroups || 'studio', ctx.preview);
+  const c = groupsOn ? c0 : { ...c0, blocks: c0.blocks.map((b) => (b.groups ? { ...b, groups: undefined } : b)) };
   const urls = await signFrames(c.blocks.flatMap(blockPaths));
   const hasCover = c.blocks[0]?.kind === 'cover' && !c.blocks[0].hidden;
   // Subsections: each divider slide starts one (e.g. Wordmark, Symbol, How to use)

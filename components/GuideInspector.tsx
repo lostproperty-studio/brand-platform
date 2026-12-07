@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type { Block, BlockKind, GuideChapter } from '@/lib/portal/guide';
-import { fillMedia, itemEls, ratioOf, type BlockItem, type BoxAlign, type BoxStyle, type FrameLook, type ItemEl, type TextStyle } from '@/lib/figma/blocks';
+import { fillMedia, itemEls, ratioOf, ungroupTexts, type TextGroup, type BlockItem, type BoxAlign, type BoxStyle, type FrameLook, type ItemEl, type TextStyle } from '@/lib/figma/blocks';
 import { KINDS, KindIcon, convert } from '@/components/GuideEditor';
 import { layoutLabel } from '@/components/SectionLayouts';
 import { CHAPTER, type Sel, type ToolbarFont } from '@/components/GuideDock';
@@ -232,6 +232,28 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
 
   // ---------- the selection decides the panel
   if (sel.gap) return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>{spaceAbove(sel.gap) || <p className="dp-tip">No space to set here.</p>}</aside>;
+
+  if (el?.startsWith('grp:')) {
+    const g = (b.groups || []).find((x) => 'grp:' + x.id === el);
+    if (!g) return <aside className="dp" aria-label="Design panel"><p className="dp-tip">This group is no longer here.</p></aside>;
+    const setG = (p: Partial<TextGroup>, key?: string) => set({ groups: (b.groups || []).map((x) => (x.id === g.id ? { ...x, ...p } : x)) }, key && 'grp-' + key);
+    const row = g.dir === 'row';
+    const name = (p: string) => p === 'head' ? [b.eyebrow ? 'Label' : '', b.heading ? 'Headline' : ''].filter(Boolean).join(' and ') || 'Headline' : p === 'body' ? 'Text' : (b.extras || []).find((x) => 'x-' + x.id === p)?.text?.replace(/\s+/g, ' ').slice(0, 24) || 'Added text';
+    const first = (p: string) => (p === 'head' ? (b.heading ? 'heading' : 'eyebrow') : p);
+    return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
+      <Head title="Frame" sub={`Auto layout · ${g.parts.length} texts`} />
+      <Sec title="Auto layout" icon={row ? <Columns3 {...I} /> : <Rows3 {...I} />}>
+        <Row label="Direction"><Seg value={row ? 'row' : 'col'} opts={[['col', 'Vertical', Rows3], ['row', 'Horizontal', Columns3]]} set={(v) => setG({ dir: v === 'row' ? 'row' : undefined })} label="Direction" /></Row>
+        <Row label="Gap" hint="Between the texts in this frame"><Px value={g.gap} placeholder={20} set={(n) => setG({ gap: n }, 'gap')} label="Gap" icon={row ? Columns3 : Rows3} step={4} /></Row>
+        <Row label="Across"><Seg value={g.x || 'start'} opts={[['start', 'Left', AlignStartVertical], ['center', 'Centre', AlignCenterVertical], ['end', 'Right', AlignEndVertical]]} set={(v) => setG({ x: v === 'start' ? undefined : v })} label="Align across" /></Row>
+        <Row label="Down"><Seg value={g.y || 'start'} opts={[['start', 'Top', AlignStartHorizontal], ['center', 'Middle', AlignCenterHorizontal], ['end', 'Bottom', AlignEndHorizontal]]} set={(v) => setG({ y: v === 'start' ? undefined : v })} label="Align down" /></Row>
+      </Sec>
+      <Sec title="Inside">
+        <div className="dp-grp-in">{g.parts.map((p) => <button type="button" key={p} onClick={() => setSel({ block: b.id, el: first(p) })}><Type {...I} /><span>{name(p)}</span></button>)}</div>
+        <div className="dp-foot" style={{ display: 'flex' }}><button type="button" className="dp-act" onClick={() => { set({ groups: ungroupTexts(b, g.id) }); setSel({ block: b.id, el: first(g.parts[0]) }); }}>Ungroup <kbd>⇧⌘G</kbd></button></div>
+      </Sec>
+    </aside>;
+  }
 
   if (isText && el) {
     const style: TextStyle = b.styles?.[el] || {};

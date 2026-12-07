@@ -2,7 +2,7 @@
 import { createElement, useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Block, BlockKind, BlockMedia, Guide, GuideChapter } from '@/lib/portal/guide';
-import { blockText, itemEls, itemWords, ratioOf, unifyImages, type BlockItem, type BoxStyle, type FrameLook, type ItemEl, type TextStyle } from '@/lib/figma/blocks';
+import { blockText, groupOf, groupTexts, textPart, ungroupTexts, itemEls, itemWords, ratioOf, unifyImages, type BlockItem, type BoxStyle, type FrameLook, type ItemEl, type TextStyle } from '@/lib/figma/blocks';
 import { GuideBlock, textOn, type EditKit, type TextField } from '@/components/portal/GuideBlock';
 import { Inspector } from '@/components/GuideInspector';
 import { AddBar, addTarget, type AddWhat } from '@/components/GuideAddBar';
@@ -88,7 +88,7 @@ const secNo = (blocks: Block[], b: Block) => (b.hidden ? '–' : String(blocks.f
 /** Pictures in frames, everywhere, as frames filled with the picture */
 const unify = (g: Guide | null): Guide | null => { if (!g) return g; let changed = false; const chapters = g.chapters.map((c) => { const blocks = c.blocks.map((b) => { const n = unifyImages(b); if (n !== b) changed = true; return n; }); return blocks.some((b, k) => b !== c.blocks[k]) ? { ...c, blocks } : c; }); return changed ? { ...g, chapters } : g; };
 
-export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, fontCss, fonts: initialFonts = [], tier, colours = [], logoUrl = null, home, me = null }: { me?: Me | null; home?: HomeData; projectId: string; slug: string; guide: Guide | null; content: Record<string, unknown>; thumbs: Record<string, string>; fontCss: string; fonts?: ProjectFont[]; tier?: Tier; colours?: { name: string; hex: string }[]; logoUrl?: string | null }) {
+export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, fontCss, fonts: initialFonts = [], tier, colours = [], logoUrl = null, home, me = null, textGroups = false }: { /** Labs: texts grouped in auto layout frames (⌘G) */ textGroups?: boolean; me?: Me | null; home?: HomeData; projectId: string; slug: string; guide: Guide | null; content: Record<string, unknown>; thumbs: Record<string, string>; fontCss: string; fonts?: ProjectFont[]; tier?: Tier; colours?: { name: string; hex: string }[]; logoUrl?: string | null }) {
   // Typefaces: only those uploaded to the project. A new one uploaded from the toolbar is loaded straight away.
   const [fonts, setFonts] = useState(initialFonts);
   const [liveFontCss, setLiveFontCss] = useState('');
@@ -247,9 +247,10 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
       const cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       const b = sel && ch ? ch.blocks.find((x) => x.id === sel.block) : undefined;
       // Figma's: Esc and ⇧Enter select the parent (text → frame → section), Enter selects inside
-      if (!typing && (e.key === 'Escape' || (e.key === 'Enter' && e.shiftKey))) { if (!sel) return; e.preventDefault(); if (sel.el && sel.item !== undefined && sel.block !== CHAPTER) setSel({ block: sel.block, item: sel.item }); else if (sel.item !== undefined && b && ['columns', 'grid', 'carousel'].includes(b.kind)) setSel({ block: sel.block, el: 'items' }); else if (sel.el || sel.item !== undefined || sel.gap) setSel(sel.block === CHAPTER ? null : { block: sel.block }); else if (e.key === 'Escape') setSel(null); return; }
+      if (!typing && (e.key === 'Escape' || (e.key === 'Enter' && e.shiftKey))) { if (!sel) return; e.preventDefault(); if (sel.el && sel.item !== undefined && sel.block !== CHAPTER) setSel({ block: sel.block, item: sel.item }); else if (sel.item !== undefined && b && ['columns', 'grid', 'carousel'].includes(b.kind)) setSel({ block: sel.block, el: 'items' }); else if (b && sel.el && !sel.el.startsWith('grp:') && groupOf(b, textPart(sel.el))) setSel({ block: sel.block, el: 'grp:' + groupOf(b, textPart(sel.el))!.id }); else if (sel.el || sel.item !== undefined || sel.gap) setSel(sel.block === CHAPTER ? null : { block: sel.block }); else if (e.key === 'Escape') setSel(null); return; }
       if (!typing && e.key === 'Enter' && !cmd && b && sel && sel.item === undefined && (!sel.el || sel.el === 'items') && (b.items || []).length) { e.preventDefault(); setSel({ block: b.id, item: 0 }); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && multi.length > 1) { e.preventDefault(); (document.querySelector('.dp .dp-act.danger') as HTMLButtonElement | null)?.click(); return; }
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && sel?.el?.startsWith('grp:') && b) { e.preventDefault(); editBlock(b.id, { groups: ungroupTexts(b, sel.el.slice(4)) }); setSel({ block: b.id }); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && sel) { e.preventDefault(); deleteSelection(); return; }
       if (e.key === 'Escape' && multi.length) { setMulti([]); return; }
       if (typing) return;
@@ -265,6 +266,9 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
       else if (k === 'k' && e.shiftKey) { e.preventDefault(); setTool('image'); }
       else if (k === 't' && e.altKey) { e.preventDefault(); setStylesOpen({}); }
       else if (!b || !ch) return;
+      else if (k === 'g' && textGroups) { e.preventDefault();
+        if (e.shiftKey) { const id = sel?.el?.startsWith('grp:') ? sel.el.slice(4) : groupOf(b, textPart(sel?.el))?.id; if (id) { editBlock(b.id, { groups: ungroupTexts(b, id) }); setSel({ block: b.id }); } }
+        else { const r = groupTexts(b, (multi.length ? multi : sel ? [sel] : []).filter((x) => x.block === b.id && x.item === undefined).map((x) => x.el || '')); if (r) { editBlock(b.id, { groups: r.groups }); setMulti([]); setSel({ block: b.id, el: 'grp:' + r.id }); } } }
       else if (k === 'd') { e.preventDefault(); const items = b.items || [];
         if (sel!.item !== undefined && !sel!.el && items[sel!.item]) { const n = sel!.item; editBlock(b.id, { items: [...items.slice(0, n + 1), { ...items[n], id: iid() }, ...items.slice(n + 1)] }); setSel({ block: b.id, item: n + 1 }); }
         else { const idx = ch.blocks.indexOf(b); const copy = { ...b, id: 'b-' + Math.random().toString(36).slice(2, 10), source: undefined, edited: true }; const l = [...ch.blocks]; l.splice(idx + 1, 0, copy); setBlocks(l); setSel({ block: copy.id }); } }

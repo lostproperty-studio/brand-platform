@@ -82,10 +82,20 @@ export function LayersPanel({ block, title, sel, multi, select, hide, rename, mo
     }
   }
   rows.push(row({ k: 'sec', s: { block: b.id }, depth: o0, icon: <LayoutPanelTop {...I} />, name: title }));
-  if (b.eyebrow && !inHead.has('eyebrow')) rows.push(row({ k: 'eb', s: { block: b.id, el: 'eyebrow' }, depth: 1 + o0, icon: <Tag {...I} />, name: clip(b.eyebrow) }));
-  if (b.heading && !inHead.has('heading')) rows.push(row({ k: 'hd', s: { block: b.id, el: 'heading' }, depth: 1 + o0, icon: <Heading {...I} />, name: clip(b.heading) }));
-  if (b.body && !inHead.has('body')) rows.push(row({ k: 'bd', s: { block: b.id, el: 'body' }, depth: 1 + o0, icon: <Type {...I} />, name: clip(b.body) }));
-  for (const x of b.extras || []) rows.push(row({ k: 'x' + x.id, s: { block: b.id, el: 'x-' + x.id }, depth: 1 + o0, icon: x.kind === 'button' ? <RectangleHorizontal {...I} /> : x.kind === 'heading' ? <Heading {...I} /> : <Type {...I} />, name: clip(x.text || 'Text') }));
+  // The section's texts; texts grouped in an auto layout frame sit inside it
+  const textRows = (d: number, part?: string) => {
+    const want = (p: string) => (part ? p === part : !(b.groups || []).some((g) => g.parts.includes(p) && g.parts.length > 1));
+    if (want('head') && b.eyebrow && !inHead.has('eyebrow')) rows.push(row({ k: 'eb', s: { block: b.id, el: 'eyebrow' }, depth: d, icon: <Tag {...I} />, name: clip(b.eyebrow) }));
+    if (want('head') && b.heading && !inHead.has('heading')) rows.push(row({ k: 'hd', s: { block: b.id, el: 'heading' }, depth: d, icon: <Heading {...I} />, name: clip(b.heading) }));
+    if (want('body') && b.body && !inHead.has('body')) rows.push(row({ k: 'bd', s: { block: b.id, el: 'body' }, depth: d, icon: <Type {...I} />, name: clip(b.body) }));
+    for (const x of b.extras || []) if (want('x-' + x.id)) rows.push(row({ k: 'x' + x.id, s: { block: b.id, el: 'x-' + x.id }, depth: d, icon: x.kind === 'button' ? <RectangleHorizontal {...I} /> : x.kind === 'heading' ? <Heading {...I} /> : <Type {...I} />, name: clip(x.text || 'Text') }));
+  };
+  for (const g of b.groups || []) {
+    if (g.parts.length < 2) continue;
+    rows.push(row({ k: 'g' + g.id, s: { block: b.id, el: 'grp:' + g.id }, depth: 1 + o0, icon: g.dir === 'row' ? <Columns3 {...I} /> : <Rows3 {...I} />, name: `Auto layout · ${g.parts.length} texts` }));
+    for (const p of g.parts) textRows(2 + o0, p);
+  }
+  textRows(1 + o0);
   // The section's pictures: each a frame filled with its image (an empty one waits for one)
   (b.media || []).forEach((m, k) => rows.push(row({ k: 'm' + k, s: { block: b.id, el: `img:${k}` }, depth: 1 + o0, icon: m.path ? <ImageIcon {...I} /> : <Frame {...I} />, name: m.caption ? clip(m.caption, 28) : `${m.video ? 'Video' : m.path ? 'Image' : 'Frame'} ${k + 1}` })));
   // The frames sit inside their auto layout (or grid, or carousel), which can be selected on its own

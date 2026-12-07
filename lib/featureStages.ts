@@ -12,13 +12,14 @@ export type Stage = (typeof STAGES)[number];
 
 export const STAGE_LABEL: Record<Stage, string> = { off: 'Off', studio: 'Studio only', beta: 'Client beta', live: 'Live' };
 
-export type FeatureKey = 'director' | 'photographer' | 'plugins' | 'support' | 'facts';
+export type FeatureKey = 'director' | 'photographer' | 'plugins' | 'support' | 'facts' | 'textGroups';
 
 export const FEATURES: Record<FeatureKey, { name: string; about: string; default: Stage }> = {
   director: { name: 'Director', about: 'Plan, shoot and generate short-form video from the brand’s creative direction.', default: 'studio' },
   photographer: { name: 'Photographer', about: 'Collections of on-brand images: add, find, generate, check against the art direction and edit with effects.', default: 'studio' },
   plugins: { name: 'Plug-ins', about: 'The brand panel inside Canva, Microsoft Office and Google Workspace, and syncing to the client’s own file storage.', default: 'studio' },
   support: { name: 'Working with Lost Property', about: 'Chat with the Lost Property team from the Ask bar (answered in the studio’s Slack), requests as tickets, and booking paid sessions.', default: 'studio' },
+  textGroups: { name: 'Grouped texts', about: 'Texts in a guideline section grouped in their own auto layout frame (⌘G in the guideline editor), with their own gap and alignment.', default: 'studio' },
   facts: { name: 'Fact sheet', about: 'A fact sheet in the Writer: names, people, places, times and prices the client keeps up to date, used by the Writer as the truth.', default: 'studio' }
 };
 

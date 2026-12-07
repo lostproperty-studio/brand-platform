@@ -110,6 +110,8 @@ export type Block = {
   aside?: boolean;
   /** Colours as chips in a grid (default) or as tall panels side by side, the first one widest */
   swatchStyle?: 'chips' | 'panels';
+  /** Texts grouped in their own auto layout frame (Labs: shown to clients only when the 'textGroups' stage allows) */
+  groups?: TextGroup[];
   /** Text placed freely in the section, among its parts (ordered with them in `order` as 'x-<id>') */
   extras?: SectionText[];
   /** Space before a part, in pixels (part key: 'body', 'items', 'media', 'x-<id>'); the default is 20 */
@@ -480,3 +482,23 @@ export function unifyImages(b: Block): Block {
   });
   return { ...b, items };
 }
+
+/** Two or more of a section's texts in an auto layout frame of their own, as in Figma: its parts ('head' for the label
+ *  and headline, 'body', 'x-<id>' for added texts), their direction, the gap between them and how they sit in it */
+export type TextGroup = { id: string; parts: string[]; dir?: 'col' | 'row'; gap?: number; x?: 'start' | 'center' | 'end'; y?: 'start' | 'center' | 'end' };
+/** The part of a section a selected text belongs to, for grouping: the label and headline are one part */
+export const textPart = (el?: string) => (el === 'eyebrow' || el === 'heading' ? 'head' : el === 'body' ? 'body' : el?.startsWith('x-') ? el : undefined);
+/** The group a part is in */
+export const groupOf = (b: { groups?: TextGroup[] }, part?: string) => (part ? (b.groups || []).find((g) => g.parts.includes(part)) : undefined);
+/** Group the selected texts of a section (two or more parts not already grouped together) in a new auto layout frame.
+ *  Parts already in another group leave it; a group left with fewer than two parts goes. */
+export function groupTexts(b: { groups?: TextGroup[] }, els: string[]): { groups: TextGroup[]; id: string } | null {
+  const parts = [...new Set(els.map(textPart).filter((x): x is string => !!x))];
+  if (parts.length < 2) return null;
+  const id = 'g-' + Math.random().toString(36).slice(2, 8);
+  const rest = (b.groups || []).map((g) => ({ ...g, parts: g.parts.filter((p) => !parts.includes(p)) })).filter((g) => g.parts.length > 1);
+  return { groups: [...rest, { id, parts }], id };
+}
+/** The groups without one of them: its texts go back among the section's parts */
+export const ungroupTexts = (b: { groups?: TextGroup[] }, id: string) => { const g = (b.groups || []).filter((x) => x.id !== id); return g.length ? g : undefined; };
+
