@@ -1,16 +1,16 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlignCenter, AlignLeft, ArrowUpRight, ChevronRight, Download, Eye, EyeOff, Grid3x3, Link2, Link2Off, Loader2, RotateCcw, SeparatorHorizontal } from 'lucide-react';
+import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, ChevronRight, Download, Eye, EyeOff, Grid3x3, Keyboard, Link2, Link2Off, Loader2, Redo2, RotateCcw, Rows3, Undo2 } from 'lucide-react';
 import type { Block, Guide } from '@/lib/portal/guide';
 import { defaultSystem, type GuideSystem, type SpaceRule } from '@/lib/guideSystem';
 import { itemEls } from '@/lib/figma/blocks';
 import {
-  SLIDE_H, SLIDE_W, STYLE_IDS, STYLE_USE, blockImages, canBecome, defaultStyles, diffBlock, logoFor, mergeBlock, ovEntries, readPdf, resolveStyles, slideSpec, toV2, slideSysCss, tidyOv, visibleBlock,
-  type BlockOv, type Fit, type KitLogo, type Look, type LogoPlace, type PdfCase, type PdfSettings, type PdfStyle, type SlideOverrides, type StyleId, type VAlign
+  SLIDE_H, SLIDE_W, STYLE_IDS, STYLE_USE, areaBox, blockImages, cellAt, headerParts, canBecome, defaultStyles, diffBlock, logoFor, mergeBlock, ovEntries, readPdf, resolveStyles, slideSpec, toV2, slideSysCss, tidyOv, visibleBlock,
+  type Area, type BlockOv, type Fit, type HeadLayout, type Pos, type KitLogo, type Look, type LogoPlace, type PdfCase, type PdfSettings, type PdfStyle, type SlideOverrides, type StyleId, type VAlign
 } from '@/lib/pdf';
 import { Slide, SlideBox, type SlideCtx, type SlideInfo } from '@/components/pdf/Slide';
 import { Focus, I, Num, Pics, Row, Seg, SpanPick, Swatches } from '@/components/pdf/controls';
-import { Inspector } from '@/components/GuideInspector';
+import { DpHead, DpPx, DpRow, DpSec, DpSeg, Inspector } from '@/components/GuideInspector';
 import type { Sel, ToolbarFont } from '@/components/GuideDock';
 import { LayersPanel } from '@/components/LayersPanel';
 import '@/components/pdf/pdf.css';
@@ -20,8 +20,9 @@ type Font = { role: string; name: string; weights?: number[] };
 type Rect = { x: number; y: number; w: number; h: number };
 
 // The PDF tab: a slide editor for the guidelines as a 16:9 deck, built to feel like the guideline editor. Each section
-// slide is the guideline's section itself, in its own styles, laid across the slide: the header above the hang line,
-// the body hanging from it. Click a section, frame, text or image on the slide to select it, and the design panel
+// slide is the guideline's section itself, in its own styles, laid across the slide's grid: a header frame (an auto
+// layout of its label, headline and introduction) and a content frame, each covering columns and rows of the grid and
+// snapping to it when moved or resized. Click a section, frame, text or image on the slide to select it, and the design panel
 // shows the guideline editor's own controls for it. The words and pictures are linked to the guidelines (the
 // master) and can't be changed here; every layout and formatting change is kept in the PDF's settings, shown as a
 // change from the guidelines, and can be put back one at a time or for the whole slide.
@@ -32,25 +33,40 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const [cfg, setCfg] = useState<PdfSettings>(() => readPdf(content, colours));
   const [sel, setSel] = useState('title');
   const [dsel, setDsel] = useState<Sel | null>(null);
-  const [tab, setTab] = useState<'design' | 'slide' | 'doc'>('slide');
+  const [tab, setTab] = useState<'design' | 'doc'>('design');
+  const [keysOpen, setKeysOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [msg, setMsg] = useState('');
   const [added, setAdded] = useState<Record<string, string>>({});
-  const [show, setShow] = useState({ grid: true, hang: true });
+  const [show, setShow] = useState({ grid: true });
   const [linked, setLinked] = useState(() => { const m = cfg.margins; return m.left === m.right && m.top === m.bottom; });
   const [overflow, setOverflow] = useState('');
   const allUrls = useMemo(() => ({ ...urls, ...added }), [urls, added]);
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem('pd2-show') || 'null'); if (v && typeof v.grid === 'boolean') setShow(v); } catch { /* the default is fine */ } }, []);
-  const toggle = (k: 'grid' | 'hang') => setShow((s) => { const n = { ...s, [k]: !s[k] }; try { localStorage.setItem('pd2-show', JSON.stringify(n)); } catch { /* not kept */ } return n; });
+  const toggle = (k: 'grid') => setShow((s) => { const n = { ...s, [k]: !s[k] }; try { localStorage.setItem('pd2-show', JSON.stringify(n)); } catch { /* not kept */ } return n; });
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef(cfg); latest.current = cfg;
-  const save = useCallback((next: PdfSettings) => {
+  const persist = useCallback((next: PdfSettings) => {
     latest.current = next; setCfg(next); setMsg('Saving…');
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { fetch(`/api/projects/${projectId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: { pdf: latest.current } }) }).then((r) => setMsg(r.ok ? 'Saved' : 'Couldn’t save. Try again.')).catch(() => setMsg('Couldn’t save. Try again.')); }, 600);
   }, [projectId]);
-  useEffect(() => { if (msg !== 'Saved' && msg !== 'Linked') return; const t = setTimeout(() => setMsg(''), 1500); return () => clearTimeout(t); }, [msg]);
+  // Undo and redo, as in the guideline editor: every change is a step, except quick runs of them (a slider being
+  // dragged, a frame being moved across the grid), which are one
+  const past = useRef<PdfSettings[]>([]), future = useRef<PdfSettings[]>([]), lastStep = useRef(0), holding = useRef(false);
+  const save = useCallback((next: PdfSettings) => {
+    const now = Date.now();
+    if (!holding.current && now - lastStep.current > 600) { past.current.push(latest.current); if (past.current.length > 200) past.current.shift(); }
+    lastStep.current = now; future.current = [];
+    persist(next);
+  }, [persist]);
+  const step = (dir: 'undo' | 'redo') => {
+    const from = dir === 'undo' ? past : future, to = dir === 'undo' ? future : past;
+    const x = from.current.pop(); if (!x) { setMsg(dir === 'undo' ? 'Nothing to undo' : 'Nothing to redo'); return; }
+    to.current.push(latest.current); lastStep.current = 0; persist(x);
+  };
+  useEffect(() => { if (msg !== 'Saved' && msg !== 'Linked' && !msg.startsWith('Nothing')) return; const t = setTimeout(() => setMsg(''), 1500); return () => clearTimeout(t); }, [msg]);
 
   const chapters = (guide?.chapters || []).filter((c) => !c.removed && !c.hidden);
   const skip = new Set(cfg.skip || []);
@@ -74,8 +90,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const spec = slideSpec(cfg, cur.id, cur.kind, shown);
   const skipKey = cur.kind === 'divider' ? cur.chapter : cur.kind === 'section' ? cur.block : null;
   const toggleSkip = (id: string) => save({ ...cfg, skip: skip.has(id) ? [...skip].filter((x) => x !== id) : [...skip, id] });
-  // A new slide selects its section, and the design panel when it has one
-  useEffect(() => { setDsel(cur.kind === 'section' ? { block: cur.block } : null); setTab((t) => (cur.kind === 'section' ? (t === 'slide' ? 'design' : t) : t === 'design' ? 'slide' : t)); }, [cur.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new slide selects its content frame (a title slide or divider, the slide itself)
+  useEffect(() => { setDsel(cur.kind === 'section' ? { block: cur.block } : null); }, [cur.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sys0 = useMemo(() => system || defaultSystem({}), [system]);
   const sys: GuideSystem = useMemo(() => ({ ...sys0, space: { ...sys0.space, ...cfg.space } }), [sys0, cfg.space]);
@@ -183,7 +199,9 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     if (!shown) return null;
     const block = shown.id;
     const f = t.closest<HTMLElement>('[data-pdf-field]'); if (f) return { block, el: f.dataset.pdfField };
-    const z = t.closest('[data-zone="body"]'); if (!z) return { block };
+    if (t.closest('[data-zone="head"]')) return { block, el: HEAD };
+    // Outside the frames: the slide itself
+    const z = t.closest('[data-zone="body"]'); if (!z) return null;
     const items = shown.items || [];
     const itemNode = t.closest<HTMLElement>('.gi, .gc-card');
     if (itemNode && z.contains(itemNode)) {
@@ -213,7 +231,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       const eid = el.split('.')[1]; const e = node.querySelector<HTMLElement>(`[data-el="${CSS.escape(eid)}"]`);
       return [e?.querySelector<HTMLElement>(':scope > .fr, :scope > .gi-icon, :scope > p, :scope > div') || e || node];
     }
-    if (!el) return [head, z].filter(Boolean) as HTMLElement[];
+    if (!el) return z ? [z] : [];
+    if (el === HEAD) return head ? [head] : [];
     if (el === 'items') { const g = z?.querySelector<HTMLElement>('.gb-columns, .gb-grid, .gc-track'); return g ? [g] : []; }
     const field = root.querySelector<HTMLElement>(`[data-pdf-field="${CSS.escape(el)}"]`); if (field) return [field];
     if (el.startsWith('img:')) { const k = visibleMedia(shown).indexOf(Number(el.slice(4))); const f = z?.querySelectorAll<HTMLElement>('.gb-fig')[k]; return f ? [f] : []; }
@@ -240,39 +259,117 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         if (!e.scope.item && !e.scope.el && !e.scope.text) continue;
         const r = rectOf(nodesFor(s)); if (r && !marks.some((m) => m.x === r.x && m.y === r.y)) marks.push(r);
       }
-      setRects((p) => ({ ...p, sel: rectOf(nodesFor(dsel)), marks }));
+      document.querySelectorAll('[data-sel-on]').forEach((n) => n.removeAttribute('data-sel-on'));
+      const ns = nodesFor(dsel); if (ns[0]) ns[0].setAttribute('data-sel-on', '');
+      setRects((p) => ({ ...p, sel: rectOf(ns), marks }));
     };
     measure();
     const t = setTimeout(measure, 120); document.fonts?.ready.then(measure);
     return () => clearTimeout(t);
   }, [dsel, cfg, cur.id, entries]); // eslint-disable-line react-hooks/exhaustive-deps
   const onDown = (e: React.MouseEvent) => {
-    if (cur.kind !== 'section' || (e.target as HTMLElement).closest('.pd3-chip')) return;
-    const s = selAt(e.target as HTMLElement); if (!s) return;
-    e.preventDefault(); setDsel(s); setTab('design');
+    if (cur.kind !== 'section' || (e.target as HTMLElement).closest('.pd3-chip, .pd3-place')) return;
+    e.preventDefault(); setDsel(selAt(e.target as HTMLElement)); setTab('design');
   };
   const onMove = (e: React.MouseEvent) => {
-    if (cur.kind !== 'section') return;
+    if (cur.kind !== 'section' || drag.current) return;
     const s = selAt(e.target as HTMLElement); const ns = nodesFor(s);
     if (ns[0] === hoverNode.current) return; hoverNode.current = ns[0] || null;
     setRects((p) => ({ ...p, hover: rectOf(ns) }));
   };
-  const up = () => { if (!dsel || !shown) return; if (dsel.el && dsel.item !== undefined) setDsel({ block: shown.id, item: dsel.item }); else if (dsel.el || dsel.item !== undefined) setDsel({ block: shown.id }); };
+  // Figma's way round the layers: Esc (or ⇧Enter) selects the frame around, Enter the first thing inside
+  const headFields = shown && spec.headArea ? headerParts(shown) : { eyebrow: false, heading: false, body: false };
+  const hasHeadFrame = !!spec.headArea && Object.values(headFields).some(Boolean);
+  const parentOf = (s: Sel | null): Sel | null => {
+    if (!s || !shown) return null;
+    if (s.el && s.item !== undefined) return { block: s.block, item: s.item };
+    if (s.item !== undefined) return ['columns', 'grid', 'carousel'].includes(shown.kind) ? { block: s.block, el: 'items' } : { block: s.block };
+    if (s.el === HEAD) return null;
+    if (s.el && (s.el === 'eyebrow' || s.el === 'heading' || s.el === 'body') && hasHeadFrame && headFields[s.el]) return { block: s.block, el: HEAD };
+    if (s.el) return { block: s.block };
+    return null;
+  };
+  const childOf = (s: Sel | null): Sel | null => {
+    if (!shown) return null;
+    if (!s) return hasHeadFrame ? { block: shown.id, el: HEAD } : { block: shown.id };
+    if (s.el === HEAD) { const f = (['eyebrow', 'heading', 'body'] as const).find((x) => headFields[x]); return f ? { block: shown.id, el: f } : null; }
+    if ((!s.el || s.el === 'items') && s.item === undefined && (shown.items || []).length) return { block: shown.id, item: 0 };
+    return null;
+  };
+
+  // ---------- The header and content frames on the grid: move and resize them on the slide, snapping to the grid
+  const placeOf = (s: Sel | null): 'head' | 'body' | null => (!s || !shown ? null : s.el === HEAD && spec.headArea ? 'head' : !s.el && s.item === undefined && spec.bodyArea ? 'body' : null);
+  const setPlace = (which: 'head' | 'body', a: Area | undefined) => {
+    const p0 = latest.current.slides[cur.id]?.place || {}; const p: Record<string, Area> = { ...p0 } as Record<string, Area>;
+    if (a) p[which] = a; else delete p[which];
+    setOv({ place: Object.keys(p).length ? p : undefined });
+  };
+  const drag = useRef(false);
+  const startDrag = (e: React.PointerEvent, which: 'head' | 'body', mode: 'move' | 'l' | 'r' | 't' | 'b', z: number) => {
+    const a0 = which === 'head' ? spec.headArea : spec.bodyArea; if (!a0) return;
+    e.preventDefault(); e.stopPropagation();
+    const b0 = areaBox(cfg, a0), x0 = e.clientX, y0 = e.clientY, cols = cfg.grid.cols, rows = cfg.grid.rows || 11;
+    let last = JSON.stringify(a0); drag.current = true;
+    const mv = (ev: PointerEvent) => {
+      const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z;
+      const c: [number, number] = [...a0.c], r: [number, number] = [...a0.r];
+      if (mode === 'move') { const [cs, rs] = cellAt(cfg, b0.left + dx, b0.top + dy, 'start'); const w = a0.c[1] - a0.c[0], h = a0.r[1] - a0.r[0]; c[0] = Math.min(cs, cols - w); c[1] = c[0] + w; r[0] = Math.min(rs, rows - h); r[1] = r[0] + h; }
+      if (mode === 'l') c[0] = Math.min(c[1], cellAt(cfg, b0.left + dx, 0, 'start')[0]);
+      if (mode === 'r') c[1] = Math.max(c[0], cellAt(cfg, b0.left + b0.width + dx, 0, 'end')[0]);
+      if (mode === 't') r[0] = Math.min(r[1], cellAt(cfg, 0, b0.top + dy, 'start')[1]);
+      if (mode === 'b') r[1] = Math.max(r[0], cellAt(cfg, 0, b0.top + b0.height + dy, 'end')[1]);
+      const next = JSON.stringify({ c, r }); if (next === last) return; last = next;
+      setPlace(which, { c, r }); holding.current = true;
+    };
+    const up0 = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up0); holding.current = false; drag.current = false; document.body.classList.remove('pd3-dragging'); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up0); document.body.classList.add('pd3-dragging');
+  };
+  /** Arrow keys move the selected frame a column or row; with Shift they make it a column or row bigger or smaller */
+  const nudge = (which: 'head' | 'body', key: string, grow: boolean) => {
+    const a = which === 'head' ? spec.headArea : spec.bodyArea; if (!a) return;
+    const cols = cfg.grid.cols, rows = cfg.grid.rows || 11, c: [number, number] = [...a.c], r: [number, number] = [...a.r];
+    const dx = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0, dy = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
+    if (grow) { c[1] = Math.max(c[0], Math.min(cols, c[1] + dx)); r[1] = Math.max(r[0], Math.min(rows, r[1] + dy)); }
+    else { const sx = Math.max(1 - c[0], Math.min(cols - c[1], dx)), sy = Math.max(1 - r[0], Math.min(rows - r[1], dy)); c[0] += sx; c[1] += sx; r[0] += sy; r[1] += sy; }
+    setPlace(which, { c, r });
+  };
+
+  // The guideline editor's keys: undo and redo, Esc and Enter round the layers, ⌫ to leave out, ⌘[ ⌘] to reorder,
+  // ⇧⌘H to leave the slide out, the arrows to move the selected frame on the grid, ? for the list
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { const t = e.target as HTMLElement; if (t.closest('input, textarea, select, [contenteditable="true"]')) return; if (e.key === 'Escape' && tab === 'design') { e.preventDefault(); up(); } };
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const t = e.target as HTMLElement;
+      const typing = t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+      const cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      if (keysOpen && e.key === 'Escape') { setKeysOpen(false); return; }
+      if (cmd && !typing && (k === 'z' || k === 'y')) { e.preventDefault(); step(k === 'z' && !e.shiftKey ? 'undo' : 'redo'); return; }
+      if (typing || t.closest('.pd2-film')) return;
+      if (e.key === '?') { setKeysOpen((o) => !o); return; }
+      if (cmd && e.shiftKey && k === 'h' && skipKey) { e.preventDefault(); toggleSkip(skipKey); return; }
+      if (cur.kind !== 'section' || !shown) return;
+      if (e.key === 'Escape' || (e.key === 'Enter' && e.shiftKey)) { e.preventDefault(); setDsel(parentOf(dsel)); setTab('design'); return; }
+      if (e.key === 'Enter' && !cmd) { const c = childOf(dsel); if (c) { e.preventDefault(); setDsel(c); setTab('design'); } return; }
+      if ((e.key === 'Backspace' || e.key === 'Delete') && dsel && (dsel.item !== undefined || (dsel.el && dsel.el !== HEAD && dsel.el !== 'items'))) { e.preventDefault(); hideSel(); return; }
+      if (cmd && (e.key === '[' || e.key === ']') && dsel?.item !== undefined) {
+        e.preventDefault(); const items = [...(shown.items || [])]; const n = dsel.item; const to = Math.max(0, Math.min(items.length - 1, n + (e.key === ']' ? 1 : -1))); if (to === n) return;
+        const [x] = items.splice(n, 1); items.splice(to, 0, x); editBlock(shown.id, { items }); setDsel({ ...dsel, item: to }); return;
+      }
+      const which = placeOf(dsel);
+      if (which && !cmd && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) { e.preventDefault(); nudge(which, e.key, e.shiftKey); }
+    };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   });
 
-  // Words that run past the margins, so the studio can change the columns, the hang line or the type
+  // Words that run past their frame, so the studio can give it more of the grid or smaller type
   useEffect(() => {
     let alive = true;
     const check = () => {
       const root = boxRef.current; if (!root || !alive) return;
-      const z = root.getBoundingClientRect().width / SLIDE_W; const top = root.getBoundingClientRect().top;
       const head = root.querySelector<HTMLElement>('[data-zone="head"]'), body = root.querySelector<HTMLElement>('[data-zone="body"] > .pd3-g'), area = root.querySelector<HTMLElement>('.pd2-area');
       let w = '';
-      if (head && head.getBoundingClientRect().top < top + cfg.margins.top * z - 2) w = 'The header runs above the top margin: lower the hang line, widen the header columns or make the headline smaller';
-      if (body) { const r = body.getBoundingClientRect(); const kids = [...body.querySelectorAll<HTMLElement>(':scope > * > *')]; if (kids.some((k) => k.getBoundingClientRect().bottom > r.bottom + 2)) w = 'The body runs past the bottom margin: raise the hang line, use more columns per row or smaller type'; }
+      if (head) { const r = head.getBoundingClientRect(); const kids = [...head.querySelectorAll<HTMLElement>('.pd3-hd > *, .pd3-hd > .gb-head > *')]; if (kids.some((k) => k.getBoundingClientRect().bottom > r.bottom + 2 || k.getBoundingClientRect().right > r.right + 2)) w = 'The header is bigger than its frame: give it more rows or columns, or make the headline smaller'; }
+      if (body) { const r = body.getBoundingClientRect(); const kids = [...body.querySelectorAll<HTMLElement>(':scope > * > *')]; if (kids.some((k) => k.getBoundingClientRect().bottom > r.bottom + 2)) w = 'The content runs past its frame: give it more rows or columns, or use smaller type'; }
       if (area) { const r = area.getBoundingClientRect(); if ([...area.children].some((k) => { const b = k.getBoundingClientRect(); return b.bottom > r.bottom + 2 || b.top < r.top - 2; })) w = 'Runs past the margin: try other columns or smaller type'; }
       setOverflow(w);
     };
@@ -502,7 +599,9 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         <span className="pd2-status" role="status">{msg}</span>
       </div>
       <button type="button" className="pd2-tog" aria-pressed={show.grid} onClick={() => toggle('grid')}><Grid3x3 {...I} />Grid</button>
-      <button type="button" className="pd2-tog" aria-pressed={show.hang} onClick={() => toggle('hang')}><SeparatorHorizontal {...I} />Hang line</button>
+      <button type="button" className="pd2-tog" onClick={() => step('undo')} disabled={!past.current.length} aria-label="Undo" title="Undo ⌘Z"><Undo2 {...I} /></button>
+      <button type="button" className="pd2-tog" onClick={() => step('redo')} disabled={!future.current.length} aria-label="Redo" title="Redo ⇧⌘Z"><Redo2 {...I} /></button>
+      <button type="button" className="pd2-tog" aria-pressed={keysOpen} onClick={() => setKeysOpen((o) => !o)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts ?"><Keyboard {...I} /></button>
       <button type="button" className="btn solid" onClick={exportPdf} disabled={printing}>{printing ? <Loader2 {...I} className="spin" /> : <Download {...I} />}Export PDF</button>
     </div>
     <div className="pd2-ui">
@@ -524,7 +623,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       </div>
       <main className="pd2-stage" aria-label="Selected slide">
         <Fit>{(w) => <div ref={boxRef} className={'pd3-stage' + (cur.kind === 'section' ? ' picking' : '')} onMouseDownCapture={onDown} onMouseMove={onMove} onMouseLeave={() => { hoverNode.current = null; setRects((p) => ({ ...p, hover: null })); }}>
-          <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, hangY: spec.hangY, grid: show.grid, hang: show.hang, headerGap: cur.kind === 'section' ? cfg.headerGap : 0 }} overlay={overlay}><Slide s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} /></SlideBox>
+          <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, grid: show.grid }} overlay={overlay}><Slide s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} /></SlideBox>
         </div>}</Fit>
         <p className="pd2-cap">
           <span>{cur.kind === 'title' ? 'Title slide' : cur.kind === 'divider' ? `Chapter ${cur.n} divider` : `${curCh?.title} · ${cur.label}`}{cur.page ? ` · page ${cur.page}` : ' · left out'}</span>
@@ -534,17 +633,18 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       </main>
       <aside className="pd2-insp" aria-label="Inspector">
         <div className="pd2-tabs" role="tablist" aria-label="Settings">
-          {cur.kind === 'section' ? <button type="button" role="tab" id="pd2-tab-design" aria-selected={tab === 'design'} aria-controls="pd2-panel" onClick={() => setTab('design')}>Design</button> : null}
-          <button type="button" role="tab" id="pd2-tab-slide" aria-selected={tab === 'slide'} aria-controls="pd2-panel" onClick={() => setTab('slide')}>Slide</button>
+          <button type="button" role="tab" id="pd2-tab-design" aria-selected={tab === 'design'} aria-controls="pd2-panel" onClick={() => setTab('design')}>Design</button>
           <button type="button" role="tab" id="pd2-tab-doc" aria-selected={tab === 'doc'} aria-controls="pd2-panel" onClick={() => setTab('doc')}>Document</button>
         </div>
-        <div id="pd2-panel" role="tabpanel" aria-labelledby={`pd2-tab-${tab}`}>{tab === 'design' && cur.kind === 'section' ? designTab : tab === 'doc' ? docTab : slideTab}</div>
+        <div id="pd2-panel" role="tabpanel" aria-labelledby={`pd2-tab-${tab}`}>{tab === 'doc' ? docTab : cur.kind === 'section' && dsel ? designTab : slideTab}</div>
       </aside>
     </div>
     {printing ? <div className="pd2-print" aria-hidden>{included.map((s) => <div key={s.id} className="pd2-page"><div className="pd2-page-in"><Slide s={s} ctx={ctx} /></div></div>)}</div> : null}
   </div>;
 }
 
+/** The header frame's selection: an auto layout of the section's label, headline and introduction, PDF only */
+const HEAD = 'pd:head';
 const inkOnHex = (bg: string) => (bg === '#ffffff' ? '#111111' : '#ffffff');
 
 /** The space available for the big slide, in pixels of width: as wide as the column, as tall as the window allows */

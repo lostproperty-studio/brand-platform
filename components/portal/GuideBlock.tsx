@@ -119,6 +119,12 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   const alignCls = (it: BlockItem) => { const a = it.align || b.boxAlign; return a && (a.x || a.y) ? ` ga ga-x-${a.x || 'start'} ga-y-${a.y || 'start'}` : ''; };
   /** A frame's sizing in an auto layout: fill the space, hug its content, or a fixed size */
   const sizeOf = (it: BlockItem): React.CSSProperties => {
+    if (b.kind === 'grid') {
+      // A grid cell keeps its place; a size set for the PDF sits the frame in it at that size
+      const sw = it.look?.sw, sh = it.look?.sh;
+      return { ...(typeof sw === 'number' ? { width: sw, maxWidth: '100%', justifySelf: 'start' } : sw === 'hug' ? { width: 'fit-content', justifySelf: 'start' } : {}),
+        ...(typeof sh === 'number' ? { height: sh, alignSelf: 'start', aspectRatio: 'auto' } : sh === 'hug' ? { alignSelf: 'start' } : {}) };
+    }
     if (b.kind !== 'columns') return {};
     const sw = it.look?.sw, sh = it.look?.ratio && it.look.ratio !== 'auto' ? undefined : it.look?.sh, col = b.flow?.dir === 'col';
     return { ...(col ? (sw === 'hug' ? { width: 'fit-content', alignSelf: 'flex-start' } : typeof sw === 'number' ? { width: sw, maxWidth: '100%', alignSelf: 'flex-start' } : {})
@@ -146,7 +152,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   const media = (b.media || []).map((m, i) => ({ m, i })).filter(({ m }) => urls[m.path] || (edit && !m.path));
   const img = (m: BlockMedia, i: number | 'backdrop', el: React.ReactNode) => (edit ? edit.image(i, m, el) : el);
   const mediaEl = media.length || (edit && ['split', 'media', 'image'].includes(b.kind)) ? <div className="gb-media" style={{ ['--cols' as string]: String(Math.max(1, Math.min(b.kind === 'split' || b.kind === 'image' ? 1 : b.cols || Math.min(media.length, 3), media.length || 1))) }}>
-    {media.map(({ m, i }) => <figure key={m.path || 'empty-' + i} className={'gb-fig ' + m.kind}>{img(m, i, (() => { const l = m.look || {}; if (!m.path) return <div className="fr fixed gb-fimg fr-empty" style={{ aspectRatio: (l.ratio && l.ratio !== 'auto' ? l.ratio : `${m.w}:${m.h}`).replace(':', ' / ') }}><span className="fr-ph">Drop an image here, or choose Replace</span></div>; return <div className="fr fixed gb-fimg" style={{ aspectRatio: (l.ratio || `${m.w}:${m.h}`).replace(':', ' / '), ...lookVars(l) }}><FrameMedia look={{ ...l, fill: { type: m.video ? 'video' : 'image', media: m }, fit: l.fit || (m.kind === 'graphic' ? 'fit' : 'fill') }} media={m} urls={urls} /></div>; })())}{edit ? edit.caption(i, m.caption) : m.caption ? <figcaption>{m.caption}</figcaption> : null}</figure>)}
+    {media.map(({ m, i }) => <figure key={m.path || 'empty-' + i} className={'gb-fig ' + m.kind} style={typeof m.look?.sw === 'number' ? { width: m.look.sw, maxWidth: '100%' } : undefined}>{img(m, i, (() => { const l = m.look || {}; if (!m.path) return <div className="fr fixed gb-fimg fr-empty" style={{ aspectRatio: (l.ratio && l.ratio !== 'auto' ? l.ratio : `${m.w}:${m.h}`).replace(':', ' / ') }}><span className="fr-ph">Drop an image here, or choose Replace</span></div>; return <div className="fr fixed gb-fimg" style={{ aspectRatio: typeof l.sh === 'number' ? 'auto' : (l.ratio || `${m.w}:${m.h}`).replace(':', ' / '), ...(typeof l.sh === 'number' ? { height: l.sh } : {}), ...lookVars(l) }}><FrameMedia look={{ ...l, fill: { type: m.video ? 'video' : 'image', media: m }, fit: l.fit || (m.kind === 'graphic' ? 'fit' : 'fill') }} media={m} urls={urls} /></div>; })())}{edit ? edit.caption(i, m.caption) : m.caption ? <figcaption>{m.caption}</figcaption> : null}</figure>)}
     {edit && (b.kind === 'media' || !media.length) ? edit.addImage() : null}
   </div> : null;
   const backEl = back && b.backdrop ? img(b.backdrop, 'backdrop', <img className="gb-back" src={back} alt="" loading="lazy" decoding="async" />) : null;

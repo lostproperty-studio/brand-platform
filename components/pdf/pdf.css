@@ -43,8 +43,6 @@
 .pd2-ov { position: absolute; inset: 0; pointer-events: none; }
 .pd2-ov-m { position: absolute; border: 1px dashed rgba(242, 142, 232, .95); }
 .pd2-ov-c { position: absolute; background: rgba(242, 142, 232, .08); box-shadow: inset 1px 0 0 rgba(242, 142, 232, .5), inset -1px 0 0 rgba(242, 142, 232, .5); }
-.pd2-ov-h { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #e04fd2; }
-.pd2-ov-h i { position: absolute; left: 6px; top: -18px; font: 500 10px/14px var(--font); font-style: normal; color: #fff; background: #e04fd2; border-radius: 4px; padding: 0 5px; }
 
 /* Inspector */
 .pd2-insp { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow: auto; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); background: #fff; display: flex; flex-direction: column; }
@@ -232,7 +230,6 @@ select.pd2-in { padding-right: 4px; }
 .pd3-chip span { color: var(--pink); font-weight: 400; }
 .pd3-chip:hover span { text-decoration: underline; }
 .pd3-chip:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
-.pd2-ov-hg { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, rgba(242, 142, 232, .14) 0 6px, transparent 6px 12px); }
 .pd3-th-ch { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--pink); box-shadow: 0 0 0 1.5px #fff; }
 .pd2-th-pv { position: relative; }
 
@@ -303,3 +300,11 @@ select.pd2-in { padding-right: 4px; }
 .pd2-lyr { flex: 1 1 50%; min-height: 140px; overflow: auto; border-top: 1px solid var(--line); }
 .pd2-lyr .pd3-layers .ly { max-height: none; border: 0; padding: 0 6px 12px; }
 .pd3-design .dp .dp-sec[aria-label="Picture"] { display: none; }
+
+/* The header and content placed on the grid; the header as an auto layout with the slide's own gap and alignment */
+.pd3-head.area { overflow: visible; }
+.pd3-hd.gapx { display: flex; flex-direction: column; gap: var(--hgap); }
+.pd3-hd.gapx > .gb-head { gap: var(--hgap); }
+.pd3-hd.gapx > *, .pd3-hd.gapx > .gb-head > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+.pd3-hd.hx-center, .pd3-hd.hx-center .gb-head, .pd3-hd.hx-center .gb-body { text-align: center; align-items: center; }
+.pd3-hd.hx-end, .pd3-hd.hx-end .gb-head, .pd3-hd.hx-end .gb-body { text-align: right; align-items: flex-end; }

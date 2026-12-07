@@ -17,7 +17,8 @@ export function textProps(s?: TextStyle): { style?: React.CSSProperties; classNa
     ...(s.decoration ? { textDecoration: s.decoration === 'strike' ? 'line-through' : 'underline' } : {}),
     ...(s.wrap ? { textWrap: s.wrap } : {}),
     ...(s.opacity !== undefined && s.opacity < 100 ? { opacity: s.opacity / 100 } : {}),
-    ...(s.paraGap !== undefined ? { '--pgap': `${s.paraGap}px` } : {})
+    ...(s.paraGap !== undefined ? { '--pgap': `${s.paraGap}px` } : {}),
+    ...(s.w ? { width: s.w, maxWidth: '100%' } : {}), ...(s.h ? { height: s.h } : {})
   };
   const className = [s.case === 'sentence' ? 'tc-sentence' : '', s.ts ? `ts-${s.ts}` : '', s.list ? `tl-${s.list}` : '', s.paraGap !== undefined ? 'tl-pgap' : '', s.truncate ? 'tl-trunc' : ''].filter(Boolean).join(' ');
   return { style: Object.keys(style).length ? (style as React.CSSProperties) : undefined, className };

@@ -63,8 +63,16 @@ export type BlockOv = { [K in SectionKey]?: Block[K] | null } & {
 const ITEM_KEYS = ['w', 'h', 'align', 'gap', 'pad', 'box'] as const;
 const EL_KEYS = ['size', 'colour', 'variant'] as const;
 
+/** A layer placed on the grid: the columns and rows it covers, each counting from 1 */
+export type Area = { c: Span; r: Span };
+export type Pos = 'start' | 'center' | 'end';
+/** The section's header (label, headline, introduction) as an auto layout frame: the gap between its texts, and where
+ *  they sit in the frame's area across and down */
+export type HeadLayout = { gap?: number; x?: Pos; y?: Pos };
 /** One slide's own settings, over its kind's */
 export type SlideOverrides = Partial<Look> & {
+  /** Where the header frame and the content frame sit on the grid, over the defaults for the kind of section */ place?: { head?: Area; body?: Area };
+  /** The header frame's auto layout */ headLayout?: HeadLayout;
   /** Grid columns for the section's header (above the hang line) and its body (from the hang line) */ head?: Span; body?: Span;
   /** The section's picture fills the slide (one image) or its half of it (text and image), running off the edges */ bleed?: boolean;
   /** Which of the section's pictures fills the slide when it bleeds, and its focal point */ pick?: number; mediaFit?: Fit; mediaFocus?: [number, number];
@@ -431,7 +439,8 @@ const LOOK_KEYS: (keyof Look)[] = ['bg', 'ink', 'align', 'valign', 'logo', 'head
  *  run: a carousel of pictures running off the slide's right edge
  *  The first grid's slides are all 'hang', with the header standing on the hang line. */
 export type SlideMode = 'hang' | 'base' | 'aside' | 'centre' | 'top' | 'run';
-export type Spec = { look: Look; head: Span; body: Span; hangY: number; bleed: boolean; canBleed: boolean; pick: number; mediaFit?: Fit; mediaFocus: [number, number]; mode: SlideMode; v2: boolean };
+export type Spec = { look: Look; head: Span; body: Span; hangY: number;
+  /** On the new grid: where the header and content frames sit, and the header's auto layout */ headArea?: Area; bodyArea?: Area; headLayout: HeadLayout; bleed: boolean; canBleed: boolean; pick: number; mediaFit?: Fit; mediaFocus: [number, number]; mode: SlideMode; v2: boolean };
 /** The mode for a section on the new grid */
 export function sectionMode(b: Block): SlideMode {
   if (b.aside && ['text', 'media', 'image', 'columns', 'grid', 'swatches'].includes(b.kind)) return 'aside';
@@ -469,7 +478,34 @@ export function slideSpec(cfg: PdfSettings, id: string, kind: SlideRef['kind'], 
     : mode === 'aside' ? [1, c22(5)] : b?.kind === 'statement' ? [1, c22(13)] : centred ? [c22(4), c22(19)] : [1, c22(16)];
   const body0: Span = kind !== 'section' ? scale12(centred ? [3, 10] : [1, 7], cols) : mode === 'aside' ? [Math.min(cols, c22(7) + 1), cols] : [1, cols];
   const head = ov.head ? clampSpan(ov.head, cols) : head0, body = ov.body ? clampSpan(ov.body, cols) : body0;
-  return { look, head, body, hangY: kind === 'divider' ? cfg.hang.divider : cfg.hang.content, bleed, canBleed, pick: ov.pick || 0, mediaFit: ov.mediaFit, mediaFocus: ov.mediaFocus || [50, 50], mode, v2 };
+  // On the new grid the header and content are frames placed on the grid's columns and rows. Each kind of section
+  // starts where the layout library puts it; the slide can move or resize either, and they snap to the grid.
+  let headArea: Area | undefined, bodyArea: Area | undefined;
+  if (v2 && kind === 'section' && ['hang', 'base', 'aside', 'centre'].includes(mode)) {
+    const R = cfg.grid.rows || 11, top = Math.max(1, Math.round((3 * R) / 11));
+    const d = mode === 'aside' ? { head: { c: head, r: [1, R] }, body: { c: body, r: [1, R] } }
+      : mode === 'base' ? { head: { c: head, r: [1, Math.max(1, R - 5)] }, body: { c: body, r: [Math.max(1, R - 4), R] } }
+      : mode === 'centre' ? { body: { c: head, r: [1, R] } }
+      : { head: { c: head, r: [1, top] }, body: { c: body, r: [Math.min(R, top + 1), R] } };
+    const fit = (a?: Area): Area | undefined => (a ? { c: clampSpan(a.c, cols), r: clampSpan(a.r, R) } : undefined);
+    headArea = mode === 'centre' ? undefined : fit(ov.place?.head || (d.head as Area | undefined));
+    bodyArea = fit(ov.place?.body || (d.body as Area));
+  }
+  const headLayout: HeadLayout = { ...(mode === 'centre' ? { y: 'center' as const } : {}), ...(ov.headLayout || {}) };
+  return { look, head, body, hangY: kind === 'divider' ? cfg.hang.divider : cfg.hang.content, headArea, bodyArea, headLayout, bleed, canBleed, pick: ov.pick || 0, mediaFit: ov.mediaFit, mediaFocus: ov.mediaFocus || [50, 50], mode, v2 };
+}
+/** The slide pixels a grid area covers */
+export function areaBox(cfg: PdfSettings, a: Area) {
+  const x = spanBox(cfg, a.c), y = rowBox(cfg, a.r);
+  return { left: x.left, width: x.width, top: y.top, height: y.height };
+}
+/** The grid cell (column, row) nearest a point on the slide, for snapping */
+export function cellAt(cfg: PdfSettings, x: number, y: number, edge: 'start' | 'end'): [number, number] {
+  const cols = cfg.grid.cols, rows = cfg.grid.rows || 11;
+  const near = (n: number, dist: (i: number) => number) => { let best = 1; for (let i = 2; i <= n; i++) if (Math.abs(dist(i)) < Math.abs(dist(best))) best = i; return best; };
+  const c = near(cols, (i) => { const b = spanBox(cfg, [i, i]); return (edge === 'start' ? b.left : b.left + b.width) - x; });
+  const r = near(rows, (i) => { const b = rowBox(cfg, [i, i]); return (edge === 'start' ? b.top : b.top + b.height) - y; });
+  return [c, r];
 }
 
 /** Left edge and width of a run of columns, in slide pixels */

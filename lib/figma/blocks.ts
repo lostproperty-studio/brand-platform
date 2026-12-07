@@ -28,7 +28,8 @@ export type TextCase = 'upper' | 'lower' | 'sentence' | 'title' | 'smallcaps';
 /** Text styling set in the editor. font is a typeface role on the project; tracking is in em (-0.02 = -2%); leading is a line-height multiple. */
 export type TextStyle = { /** One of the guide's text styles (h1–h6, body, caption) instead of the default for this text */ ts?: import('@/lib/guideSystem').TypeId; size?: number; weight?: number; color?: string; font?: string; tracking?: number; leading?: number; case?: TextCase;
   /** Figma's text settings: alignment, decoration, lists, paragraph spacing (px), truncation, wrapping, fill opacity and layer opacity (0–100) */
-  align?: 'left' | 'center' | 'right' | 'justify'; decoration?: 'underline' | 'strike'; list?: 'bullet' | 'number'; paraGap?: number; truncate?: boolean; wrap?: 'balance' | 'pretty'; alpha?: number; opacity?: number };
+  align?: 'left' | 'center' | 'right' | 'justify'; decoration?: 'underline' | 'strike'; list?: 'bullet' | 'number'; paraGap?: number; truncate?: boolean; wrap?: 'balance' | 'pretty'; alpha?: number; opacity?: number;
+  /** A fixed width and height for the text box, in px (unset: it hugs its words and fills the width it's given) */ w?: number; h?: number };
 /** One element inside a box, in order: a small label, a headline, text or an image */
 /** How a frame looks, as in Figma: a fill (colour, image or video), how an image sits (fill, fit or crop, with zoom
  *  and focal point in %), a stroke, corner radius, padding and a locked shape */
