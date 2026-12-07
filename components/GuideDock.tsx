@@ -63,7 +63,7 @@ export function Toolbar({ sel, setSel, ch, setBlocks, editBlock, onReset, onDele
   const dup = () => { const l = [...ch.blocks]; const copy = { ...b, id: 'b-' + Math.random().toString(36).slice(2, 10), source: undefined, edited: true }; l.splice(idx + 1, 0, copy); setBlocks(l); setSel({ block: copy.id }); };
   const kindLabel = NAME(b.kind);
   const inner = !!sel.el || i !== undefined || !!sel.gap;
-  const ctx = sel.el === 'items' ? (b.kind === 'grid' ? 'Grid' : b.kind === 'carousel' ? 'Carousel' : 'Auto layout') : sel.gap ? 'Spacing' : elKind === 'spacer' ? 'Spacer' : elKind === 'frame' ? 'Frame' : elKind === 'icon' ? 'Icon' : isImg ? 'Image' : sel.el ? (FIELD[field] || (sel.el.startsWith('x-') ? 'Text' : 'Text')) : `Frame ${i! + 1}`;
+  const ctx = sel.el?.startsWith('grp:') ? 'Auto layout' : sel.el === 'items' ? (b.kind === 'grid' ? 'Grid' : b.kind === 'carousel' ? 'Carousel' : 'Auto layout') : sel.gap ? 'Spacing' : elKind === 'spacer' ? 'Spacer' : elKind === 'frame' ? 'Frame' : elKind === 'icon' ? 'Icon' : isImg ? 'Image' : sel.el ? (FIELD[field] || (sel.el.startsWith('x-') ? 'Text' : 'Text')) : `Frame ${i! + 1}`;
 
   return (
     <div className="tb" role="toolbar" aria-label="Editing tools" onMouseDown={keep}>
@@ -94,7 +94,7 @@ export function Toolbar({ sel, setSel, ch, setBlocks, editBlock, onReset, onDele
 /** Figma's shortcuts, as they work here */
 export const SHORTCUTS: [string, string][] = [
   ['V', 'Select (put a tool down)'], ['T', 'Text tool'], ['F', 'Frame tool'], ['⇧⌘K', 'Place image'],
-  ['⌘D', 'Duplicate'], ['⌫', 'Delete'], ['⇧⌘H', 'Show or hide the section'], ['⌘[  ⌘]', 'Move earlier or later'], ['⌥⌘↑  ⌥⌘↓', 'Move the section up or down'],
+  ['⌘D', 'Duplicate'], ['⌘G  ⇧⌘G', 'Group selected texts in an auto layout, or ungroup (Labs)'], ['⌫', 'Delete'], ['⇧⌘H', 'Show or hide the section'], ['⌘[  ⌘]', 'Move earlier or later'], ['⌥⌘↑  ⌥⌘↓', 'Move the section up or down'],
   ['Enter', 'Select inside'], ['⇧Enter', 'Select the parent'], ['Esc', 'Select the parent, then deselect'],
   ['⌥⌘T', 'Text styles and spacing'], ['⌘Z  ⇧⌘Z', 'Undo, redo'], ['⇧?', 'These shortcuts']
 ];

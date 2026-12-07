@@ -107,18 +107,43 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     const nodes = [...saved, ...all.filter((p) => !saved.includes(p))].filter((p) => !pick || pick(p)).map((p) => [p, p.startsWith('x-') ? extraEl(b.extras!.find((x) => 'x-' + x.id === p)!) : map[p]] as const).filter(([, n]) => n);
     const kinds = Object.fromEntries((b.extras || []).map((x) => ['x-' + x.id, x.kind]));
       const scaled = b.kind === 'statement' && !!b.ratio; // a statement locked to a shape scales its own spacing
-      return nodes.map(([p, n], k) => {
-        const g = k > 0 ? b.gapBefore?.[p] : undefined;
+      const one = (p: string, n: React.ReactNode, k: number, inGroup: boolean) => {
+        const g = k > 0 && !inGroup ? b.gapBefore?.[p] : undefined;
         // The space before a part follows the guide's spacing rules, unless this section sets its own
-        const rule = k > 0 ? spaceRule(nodes[k - 1][0], p, kinds) : undefined;
+        const rule = k > 0 && !inGroup ? spaceRule(nodes[k - 1][0], p, kinds) : undefined;
         const mt = g !== undefined ? `calc(${g}px - var(--part-gap, 20px))` : rule && !scaled ? `calc(var(--sp-${rule}, var(--part-gap, 20px)) - var(--part-gap, 20px))` : undefined;
-        return <div key={p} data-part={p} data-rule={rule} className={'gb-part gb-part-' + (p.startsWith('x-') ? 'x' : p)} style={mt ? { marginTop: mt } : undefined}>{k > 0 && edit?.gap ? edit.gap(p, g, scaled ? undefined : rule) : null}{edit?.partGrip ? edit.partGrip(p) : null}{n}</div>;
+        return <div key={p} data-part={p} data-rule={rule} className={'gb-part gb-part-' + (p.startsWith('x-') ? 'x' : p)} style={mt ? { marginTop: mt } : undefined}>{k > 0 && !inGroup && edit?.gap ? edit.gap(p, g, scaled ? undefined : rule) : null}{edit?.partGrip ? edit.partGrip(p) : null}{n}</div>;
+      };
+      // Texts grouped in an auto layout frame of their own sit where the first of them is, with the group's gap and alignment
+      const present = new Set(nodes.map(([p]) => p));
+      const groups = (b.groups || []).filter((gr) => gr.parts.filter((p) => present.has(p)).length > 1);
+      const done = new Set<string>();
+      const out: React.ReactNode[] = [];
+      nodes.forEach(([p, n], k) => {
+        if (done.has(p)) return;
+        const gr = groups.find((x) => x.parts.includes(p));
+        if (!gr) { out.push(one(p, n, k, false)); return; }
+        const members = nodes.filter(([q]) => gr.parts.includes(q)); members.forEach(([q]) => done.add(q));
+        const al = (v?: string) => (v === 'center' ? 'center' : v === 'end' ? 'flex-end' : 'flex-start');
+        const row = gr.dir === 'row';
+        const g0 = k > 0 ? b.gapBefore?.[p] : undefined; const rule = k > 0 ? spaceRule(nodes[k - 1][0], p, kinds) : undefined;
+        const mt = g0 !== undefined ? `calc(${g0}px - var(--part-gap, 20px))` : rule && !scaled ? `calc(var(--sp-${rule}, var(--part-gap, 20px)) - var(--part-gap, 20px))` : undefined;
+        out.push(<div key={'grp-' + gr.id} data-group={gr.id} className={'gb-grp' + (row ? ' row' : '') + (edit?.isSel?.('grp:' + gr.id) ? ' on' : '')}
+          style={{ marginTop: mt, gap: gr.gap ?? 20, flexDirection: row ? 'row' : 'column', alignItems: row ? al(gr.y) : al(gr.x), justifyContent: row ? al(gr.x) : al(gr.y), textAlign: !row && gr.x === 'center' ? 'center' : !row && gr.x === 'end' ? 'right' : undefined }}>
+          {members.map(([q, m], j) => one(q, m, j, true))}</div>);
       });
+      return out;
   };
   // How content sits inside each box: the box's own setting, else the section's
   const alignCls = (it: BlockItem) => { const a = it.align || b.boxAlign; return a && (a.x || a.y) ? ` ga ga-x-${a.x || 'start'} ga-y-${a.y || 'start'}` : ''; };
   /** A frame's sizing in an auto layout: fill the space, hug its content, or a fixed size */
   const sizeOf = (it: BlockItem): React.CSSProperties => {
+    if (b.kind === 'grid') {
+      // A grid cell keeps its place; a size set for the PDF sits the frame in it at that size
+      const sw = it.look?.sw, sh = it.look?.sh;
+      return { ...(typeof sw === 'number' ? { width: sw, maxWidth: '100%', justifySelf: 'start' } : sw === 'hug' ? { width: 'fit-content', justifySelf: 'start' } : {}),
+        ...(typeof sh === 'number' ? { height: sh, alignSelf: 'start', aspectRatio: 'auto' } : sh === 'hug' ? { alignSelf: 'start' } : {}) };
+    }
     if (b.kind !== 'columns') return {};
     const sw = it.look?.sw, sh = it.look?.ratio && it.look.ratio !== 'auto' ? undefined : it.look?.sh, col = b.flow?.dir === 'col';
     return { ...(col ? (sw === 'hug' ? { width: 'fit-content', alignSelf: 'flex-start' } : typeof sw === 'number' ? { width: sw, maxWidth: '100%', alignSelf: 'flex-start' } : {})
@@ -146,7 +171,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   const media = (b.media || []).map((m, i) => ({ m, i })).filter(({ m }) => urls[m.path] || (edit && !m.path));
   const img = (m: BlockMedia, i: number | 'backdrop', el: React.ReactNode) => (edit ? edit.image(i, m, el) : el);
   const mediaEl = media.length || (edit && ['split', 'media', 'image'].includes(b.kind)) ? <div className="gb-media" style={{ ['--cols' as string]: String(Math.max(1, Math.min(b.kind === 'split' || b.kind === 'image' ? 1 : b.cols || Math.min(media.length, 3), media.length || 1))) }}>
-    {media.map(({ m, i }) => <figure key={m.path || 'empty-' + i} className={'gb-fig ' + m.kind}>{img(m, i, (() => { const l = m.look || {}; if (!m.path) return <div className="fr fixed gb-fimg fr-empty" style={{ aspectRatio: (l.ratio && l.ratio !== 'auto' ? l.ratio : `${m.w}:${m.h}`).replace(':', ' / ') }}><span className="fr-ph">Drop an image here, or choose Replace</span></div>; return <div className="fr fixed gb-fimg" style={{ aspectRatio: (l.ratio || `${m.w}:${m.h}`).replace(':', ' / '), ...lookVars(l) }}><FrameMedia look={{ ...l, fill: { type: m.video ? 'video' : 'image', media: m }, fit: l.fit || (m.kind === 'graphic' ? 'fit' : 'fill') }} media={m} urls={urls} /></div>; })())}{edit ? edit.caption(i, m.caption) : m.caption ? <figcaption>{m.caption}</figcaption> : null}</figure>)}
+    {media.map(({ m, i }) => <figure key={m.path || 'empty-' + i} className={'gb-fig ' + m.kind} style={typeof m.look?.sw === 'number' ? { width: m.look.sw, maxWidth: '100%' } : undefined}>{img(m, i, (() => { const l = m.look || {}; if (!m.path) return <div className="fr fixed gb-fimg fr-empty" style={{ aspectRatio: (l.ratio && l.ratio !== 'auto' ? l.ratio : `${m.w}:${m.h}`).replace(':', ' / ') }}><span className="fr-ph">Drop an image here, or choose Replace</span></div>; return <div className="fr fixed gb-fimg" style={{ aspectRatio: typeof l.sh === 'number' ? 'auto' : (l.ratio || `${m.w}:${m.h}`).replace(':', ' / '), ...(typeof l.sh === 'number' ? { height: l.sh } : {}), ...lookVars(l) }}><FrameMedia look={{ ...l, fill: { type: m.video ? 'video' : 'image', media: m }, fit: l.fit || (m.kind === 'graphic' ? 'fit' : 'fill') }} media={m} urls={urls} /></div>; })())}{edit ? edit.caption(i, m.caption) : m.caption ? <figcaption>{m.caption}</figcaption> : null}</figure>)}
     {edit && (b.kind === 'media' || !media.length) ? edit.addImage() : null}
   </div> : null;
   const backEl = back && b.backdrop ? img(b.backdrop, 'backdrop', <img className="gb-back" src={back} alt="" loading="lazy" decoding="async" />) : null;

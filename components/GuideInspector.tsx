@@ -1,6 +1,7 @@
 'use client';
+import { useEffect, useState } from 'react';
 import type { Block, BlockKind, GuideChapter } from '@/lib/portal/guide';
-import { fillMedia, itemEls, ratioOf, type BlockItem, type BoxAlign, type BoxStyle, type FrameLook, type ItemEl, type TextStyle } from '@/lib/figma/blocks';
+import { fillMedia, itemEls, ratioOf, ungroupTexts, type TextGroup, type BlockItem, type BoxAlign, type BoxStyle, type FrameLook, type ItemEl, type TextStyle } from '@/lib/figma/blocks';
 import { KINDS, KindIcon, convert } from '@/components/GuideEditor';
 import { layoutLabel } from '@/components/SectionLayouts';
 import { CHAPTER, type Sel, type ToolbarFont } from '@/components/GuideDock';
@@ -10,7 +11,7 @@ import { ScaleSelect, SpaceCtl } from '@/components/GuideStyles';
 import type { GuideSystem, SpaceRule, TypeId } from '@/lib/guideSystem';
 import {
   AlignEndHorizontal, AlignCenterHorizontal, AlignStartHorizontal, AlignStartVertical, AlignCenterVertical, AlignEndVertical, ArrowLeft, ArrowRight, Captions, Copy, GalleryHorizontal, ImageOff, ImagePlus,
-  ImageUp, Images, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, MousePointerClick, PanelLeft, PanelRight, Plus, RectangleHorizontal, Scan, Sparkles, Square, SquareDashed,
+  ImageUp, Images, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, MousePointerClick, MoveHorizontal, MoveVertical, PanelLeft, PanelRight, Plus, RectangleHorizontal, Scan, Sparkles, Square, SquareDashed,
   Trash2, UnfoldVertical, Type, Columns3, Rows3, Palette, Shapes, Ban, Video, Image as ImageIcon, type LucideIcon
 } from 'lucide-react';
 
@@ -19,7 +20,8 @@ const FilledSquare = ((p: React.ComponentProps<typeof Square>) => <Square {...p}
 /** Figma's names: frames hold content; with no stroke or fill they're just a frame */
 const FRAME_STYLES: [BoxStyle, string, LucideIcon][] = [['none', 'No stroke', SquareDashed], ['corners', 'Corner marks', Scan], ['outline', 'Stroke', Square], ['fill', 'Fill', FilledSquare]];
 /** A frame's size on the page now (unscaled by the canvas zoom), found by selector */
-const measureOf = (sel: string) => () => { const n = document.querySelector(`.ve-blocks ${sel}`) as HTMLElement | null; return n && n.offsetWidth ? { w: n.offsetWidth, h: n.offsetHeight } : null; };
+let measureRoot = '.ve-blocks';
+const measureOf = (sel: string) => () => { const n = document.querySelector(`${measureRoot} ${sel}`) as HTMLElement | null; return n && n.offsetWidth ? { w: n.offsetWidth, h: n.offsetHeight } : null; };
 const iid = () => 'i-' + Math.random().toString(36).slice(2, 9);
 const LAYOUTS: [BlockKind, string, LucideIcon][] = [['columns', 'Auto layout', Columns3], ['grid', 'Grid', LayoutGrid], ['carousel', 'Carousel', GalleryHorizontal]];
 
@@ -29,12 +31,12 @@ function Row({ label, children, hint }: { label: string; children: React.ReactNo
 function Seg<T extends string | number>({ value, opts, set, label }: { value: T; opts: [T, string, LucideIcon?][]; set: (v: T) => void; label: string }) {
   return <div className="dp-seg" role="radiogroup" aria-label={label}>{opts.map(([v, l, Ic]) => <button type="button" key={String(v)} role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => set(v)} aria-label={l} data-tip={Ic ? l : undefined}>{Ic ? <Ic {...I} /> : l}</button>)}</div>;
 }
-function Px({ value, placeholder, set, label, icon: Ic, step = 4 }: { value?: number; placeholder: number; set: (n: number | undefined) => void; label: string; icon: LucideIcon; step?: number }) {
-  const v = value ?? placeholder;
+function Px({ value, placeholder, set, label, icon: Ic, step = 4, max = 400 }: { value?: number; placeholder: number | string; set: (n: number | undefined) => void; label: string; icon: LucideIcon; step?: number; max?: number }) {
+  const v = value ?? (typeof placeholder === 'number' ? placeholder : 0);
   return <div className="dp-px" role="group" aria-label={label} data-tip={label}>
     <Ic {...I} />
-    <input type="number" min={0} max={400} step={step} value={value ?? ''} placeholder={String(placeholder)} onChange={(e) => set(e.target.value === '' ? undefined : Math.max(0, Math.min(400, Number(e.target.value))))} aria-label={`${label} in pixels`} />
-    <span className="dp-px-btns"><button type="button" onClick={() => set(Math.min(400, v + step))} aria-label={`More ${label.toLowerCase()}`}><Plus size={11} strokeWidth={2} aria-hidden /></button><button type="button" onClick={() => set(Math.max(0, v - step))} aria-label={`Less ${label.toLowerCase()}`}><Minus size={11} strokeWidth={2} aria-hidden /></button></span>
+    <input type="number" min={0} max={max} step={step} value={value ?? ''} placeholder={String(placeholder)} onChange={(e) => set(e.target.value === '' ? undefined : Math.max(0, Math.min(max, Number(e.target.value))))} aria-label={`${label} in pixels`} />
+    <span className="dp-px-btns"><button type="button" onClick={() => set(Math.min(max, v + step))} aria-label={`More ${label.toLowerCase()}`}><Plus size={11} strokeWidth={2} aria-hidden /></button><button type="button" onClick={() => set(Math.max(0, v - step))} aria-label={`Less ${label.toLowerCase()}`}><Minus size={11} strokeWidth={2} aria-hidden /></button></span>
   </div>;
 }
 function AlignGrid({ value, set, label }: { value?: BoxAlign; set: (a: BoxAlign | undefined) => void; label: string }) {
@@ -85,6 +87,20 @@ function PosSec({ x, y }: { x?: Axis; y?: Axis }) {
   </section>;
 }
 
+/** A text box's size: a fixed width and height, or (empty) hugging its words across the width it's given */
+function TextSize({ style, setStyle, measure }: { style: TextStyle; setStyle: (p: Partial<TextStyle>, key?: string) => void; measure: () => { w: number; h: number } | null }) {
+  const [now, setNow] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => { const t = setTimeout(() => setNow(measure()), 40); return () => clearTimeout(t); }); // eslint-disable-line react-hooks/exhaustive-deps
+  return <section className="dp-sec tx" aria-label="Layout"><p className="dp-h">Layout</p>
+    <div className="tx-lab">Size</div>
+    <div className="dp-pos">
+      <Px value={style.w} placeholder={now ? Math.round(now.w) : 'Auto'} set={(n) => setStyle({ w: n || undefined }, 'w')} label="Width" icon={MoveHorizontal} step={8} max={2000} />
+      <Px value={style.h} placeholder={now ? Math.round(now.h) : 'Auto'} set={(n) => setStyle({ h: n || undefined }, 'h')} label="Height" icon={MoveVertical} step={8} max={1200} />
+    </div>
+    {style.w || style.h ? <button type="button" className="dp-link" style={{ alignSelf: 'start' }} onClick={() => setStyle({ w: undefined, h: undefined })}>Hug the words</button> : null}
+  </section>;
+}
+
 /** The text style a text has when none is chosen: the one its place in the layout gives it */
 export function autoType(b: Block | null, el: string, it?: BlockItem): TypeId {
   if (!b) return el === 'title' ? 'h1' : el === 'lede' ? 'h5' : 'caption';
@@ -111,12 +127,15 @@ export type InspectorProps = {
   fonts?: ToolbarFont[]; onAddFont?: (then: (role: string) => void) => void;
   /** Choose an icon for a frame, or a new one for an icon already there */ onIcon?: (block: string, item: number, replace?: string) => void;
   /** Make an image or video with Krea for a frame's fill */ onMake?: (block: string, target: string, aspect?: string) => void;
+  /** In the PDF editor: every frame and text box can take a width and height, and sizes are measured on the slide */ pdf?: boolean;
+  /** Shown under the section's title: the PDF's placement of the section on the slide's grid */ sectionTop?: React.ReactNode;
 };
 
 // The design panel on the right, like Figma's: it shows what you can change about what's selected, and only that.
 // Text: its style, colour and the space above it. A frame: its size, padding, gap and alignment. An auto layout:
 // direction, gap, padding, frame style and fill. Everything visual is here; the top bar is for history and order.
-export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pickImage, sys, setSys, openStyles, setChStyle, onFill, filling, onDelete, fonts, onAddFont, onIcon, onMake }: InspectorProps) {
+export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pickImage, sys, setSys, openStyles, setChStyle, onFill, filling, onDelete, fonts, onAddFont, onIcon, onMake, pdf, sectionTop }: InspectorProps) {
+  measureRoot = pdf ? '.pd3-stage' : '.ve-blocks';
   const palette = [...new Map([...colours, { name: 'Black', hex: '#000000' }, { name: 'White', hex: '#FFFFFF' }].map((c) => [c.hex.toUpperCase(), c])).values()].slice(0, 16);
   // Colours already used in this chapter, for the fill picker
   const pageColours = [...new Set((JSON.stringify(ch.blocks).match(/#[0-9a-f]{6}\b/gi) || []).map((h) => h.toUpperCase()))].slice(0, 24);
@@ -184,7 +203,7 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
       {framed ? <Row label="Padding" hint="Inside this frame"><SpaceCtl sys={sys} rule="box-pad" own={it.pad ?? b.pad} setRule={(px) => setRule('box-pad', px)} setOwn={(px) => setItem({ pad: px }, 'pad')} label="Padding" /></Row> : null}
     </> : null}
   </Sec> : <>
-    {b.variant !== 'images' ? <FramePanel pageColours={pageColours} look={it.look} set={(l, key) => setItem({ look: l }, key && 'look-' + key)} palette={palette} upload={() => pickImage(b.id, `ilook:${i}`)} onMake={onMake ? () => onMake(b.id, `ilook:${i}`, it.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"]`)} sizing={b.kind === 'columns'} hasContent
+    {b.variant !== 'images' ? <FramePanel pageColours={pageColours} look={it.look} set={(l, key) => setItem({ look: l }, key && 'look-' + key)} palette={palette} upload={() => pickImage(b.id, `ilook:${i}`)} onMake={onMake ? () => onMake(b.id, `ilook:${i}`, it.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"]`)} sizing={b.kind === 'columns' || (!!pdf && b.kind === 'grid')} hasContent
       layout={{ align: it.align || b.boxAlign, setAlign: (a) => setItem({ align: a }), gap: it.gap ?? b.boxGap, gapRule: sys.space['el-gap'], setGap: (n) => setItem({ gap: n }, 'gap'), padRule: framed ? sys.space['box-pad'] : 0,
         alignGrid: <AlignGrid value={it.align || b.boxAlign} set={(a) => setItem({ align: a })} label="Alignment in this frame" /> }} /> : null}
     <Sec title="Arrange">
@@ -214,12 +233,35 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
   // ---------- the selection decides the panel
   if (sel.gap) return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>{spaceAbove(sel.gap) || <p className="dp-tip">No space to set here.</p>}</aside>;
 
+  if (el?.startsWith('grp:')) {
+    const g = (b.groups || []).find((x) => 'grp:' + x.id === el);
+    if (!g) return <aside className="dp" aria-label="Design panel"><p className="dp-tip">This group is no longer here.</p></aside>;
+    const setG = (p: Partial<TextGroup>, key?: string) => set({ groups: (b.groups || []).map((x) => (x.id === g.id ? { ...x, ...p } : x)) }, key && 'grp-' + key);
+    const row = g.dir === 'row';
+    const name = (p: string) => p === 'head' ? [b.eyebrow ? 'Label' : '', b.heading ? 'Headline' : ''].filter(Boolean).join(' and ') || 'Headline' : p === 'body' ? 'Text' : (b.extras || []).find((x) => 'x-' + x.id === p)?.text?.replace(/\s+/g, ' ').slice(0, 24) || 'Added text';
+    const first = (p: string) => (p === 'head' ? (b.heading ? 'heading' : 'eyebrow') : p);
+    return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
+      <Head title="Frame" sub={`Auto layout · ${g.parts.length} texts`} />
+      <Sec title="Auto layout" icon={row ? <Columns3 {...I} /> : <Rows3 {...I} />}>
+        <Row label="Direction"><Seg value={row ? 'row' : 'col'} opts={[['col', 'Vertical', Rows3], ['row', 'Horizontal', Columns3]]} set={(v) => setG({ dir: v === 'row' ? 'row' : undefined })} label="Direction" /></Row>
+        <Row label="Gap" hint="Between the texts in this frame"><Px value={g.gap} placeholder={20} set={(n) => setG({ gap: n }, 'gap')} label="Gap" icon={row ? Columns3 : Rows3} step={4} /></Row>
+        <Row label="Across"><Seg value={g.x || 'start'} opts={[['start', 'Left', AlignStartVertical], ['center', 'Centre', AlignCenterVertical], ['end', 'Right', AlignEndVertical]]} set={(v) => setG({ x: v === 'start' ? undefined : v })} label="Align across" /></Row>
+        <Row label="Down"><Seg value={g.y || 'start'} opts={[['start', 'Top', AlignStartHorizontal], ['center', 'Middle', AlignCenterHorizontal], ['end', 'Bottom', AlignEndHorizontal]]} set={(v) => setG({ y: v === 'start' ? undefined : v })} label="Align down" /></Row>
+      </Sec>
+      <Sec title="Inside">
+        <div className="dp-grp-in">{g.parts.map((p) => <button type="button" key={p} onClick={() => setSel({ block: b.id, el: first(p) })}><Type {...I} /><span>{name(p)}</span></button>)}</div>
+        <div className="dp-foot" style={{ display: 'flex' }}><button type="button" className="dp-act" onClick={() => { set({ groups: ungroupTexts(b, g.id) }); setSel({ block: b.id, el: first(g.parts[0]) }); }}>Ungroup <kbd>⇧⌘G</kbd></button></div>
+      </Sec>
+    </aside>;
+  }
+
   if (isText && el) {
     const style: TextStyle = b.styles?.[el] || {};
     const setStyle = (p: Partial<TextStyle>, key?: string) => set({ styles: { ...(b.styles || {}), [el]: clean({ ...style, ...p }) } }, key && `${el}:${key}`);
     return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
       <Head title="Text" sub={textName(el)} />
       <PosSec {...(inItem() || inSection())} />
+      {pdf ? <TextSize style={style} setStyle={setStyle} measure={() => { const n = document.querySelector<HTMLElement>(`.pd3-stage [data-sel-on]`); return n ? { w: n.offsetWidth, h: n.offsetHeight } : null; }} /> : null}
       {typeSec(style, autoType(b, el, it), setStyle, onDelete, it ? { value: (it.align || b.boxAlign)?.y, set: (y) => setItem({ align: { ...(it.align || b.boxAlign || {}), y } }) } : undefined)}
       {it ? frameSec(false) : spaceAbove(partOf(el))}
     </aside>;
@@ -285,7 +327,7 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
     return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
       <Head title="Frame" sub={m?.video ? 'Video fill' : m && !m.path ? 'Empty, waiting for an image' : 'Image fill'} />
       {it ? <PosSec {...inItem()!} /> : null}
-      {m && look ? <FramePanel pageColours={pageColours} look={look} set={setMediaLook} palette={palette} upload={() => pickImage(b.id, k!)} sizing={false} /> : null}
+      {m && look ? <FramePanel pageColours={pageColours} look={look} set={setMediaLook} palette={palette} upload={() => pickImage(b.id, k!)} sizing={!!pdf} measure={pdf ? () => { const n = document.querySelector<HTMLElement>('.pd3-stage [data-sel-on]'); return n ? { w: n.offsetWidth, h: n.offsetHeight } : null; } : undefined} /> : null}
       <Sec title="Picture">
         <div className="dp-btns dp-btns-row">
           <button type="button" onClick={() => pickImage(b.id, k !== undefined ? k : `item:${i}`)} aria-label="Replace image" data-tip="Replace ⇧⌘K"><ImageUp {...I} /></button>
@@ -308,7 +350,8 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
   // The whole section
   return (
     <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
-      <Head title="Frame" sub={`Section · ${layoutLabel(b)}`} />
+      <Head title="Frame" sub={pdf ? `Content · ${layoutLabel(b)}` : `Section · ${layoutLabel(b)}`} />
+      {sectionTop}
       <Sec title={itemish && b.variant !== 'images' ? 'Auto layout' : 'Layout'} icon={<KindIcon k={b.kind} />}>
         {itemish ? <Row label="Layout"><Seg value={b.kind} opts={LAYOUTS} set={(k) => set(convert(b, k))} label="Layout" /></Row>
           : <Row label="Layout"><select className="dp-select" value={b.kind} onChange={(e) => set(convert(b, e.target.value as BlockKind))} aria-label="Layout">{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Row>}
@@ -358,3 +401,6 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
     </aside>
   );
 }
+
+// The panel's own controls, for the PDF editor's panels to match
+export { Row as DpRow, Seg as DpSeg, Px as DpPx, Sec as DpSec, Head as DpHead };

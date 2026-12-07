@@ -31,6 +31,7 @@ export function nodeFor(m: Sel): Element | null {
   if (m.block === CHAPTER) return document.querySelector(`.ve-chhead ${m.el === 'title' ? '.pt-display' : m.el === 'lede' ? '.pt-lede' : '.mute'}`);
   if (!bl) return null;
   if (m.item !== undefined) return (m.el?.includes('.') ? bl.querySelector(`[data-item="${m.item}"] [data-el="${m.el.split('.')[1]}"]`) : null) || bl.querySelector(`[data-item="${m.item}"]`) || bl;
+  if (m.el?.startsWith('grp:')) return bl.querySelector(`[data-group="${m.el.slice(4)}"]`) || bl;
   if (m.el) return bl.querySelector(m.el === 'heading' ? '[data-part="head"] .gb-h, [data-part="head"] h2, [data-part="head"] h3' : m.el === 'eyebrow' ? '.gb-eb' : `[data-part="${m.el}"]`) || bl;
   return bl;
 }
