@@ -10,6 +10,14 @@ import type { Snapshot } from '@/lib/ai/project';
 import { chapterText, normaliseGuide, type Guide } from '@/lib/portal/guide';
 
 /** The published view of a project: what clients, the chat and the connector are allowed to see. */
+type PartRow = { title: string; status: string; visible: boolean; deliverable_files?: unknown };
+/** What's been delivered: parts with files in them are ready (publishing is the sign-off, the brief's status no
+ *  longer holds them back); parts with nothing in them aren't listed, so nothing shows as "not available yet". */
+function delivered(parts: PartRow[] | null) {
+  const n = (d: PartRow) => (d.deliverable_files as { count: number }[] | null)?.[0]?.count || 0;
+  return (parts || []).filter((d) => d.visible && n(d) > 0).map((d) => ({ title: d.title, status: d.status === 'not_in_scope' ? 'not_in_scope' : 'ready' }));
+}
+
 export async function publishedSnapshot(projectId: string): Promise<Snapshot | null> {
   const sb = adminClient();
   const [{ data }, { data: p }] = await Promise.all([
@@ -17,6 +25,9 @@ export async function publishedSnapshot(projectId: string): Promise<Snapshot | n
     sb.from('projects').select('content').eq('id', projectId).maybeSingle()
   ]);
   const s = (data?.snapshot as Snapshot) ?? null;
+  // What's been delivered is read as it is now, not as it was at the last publish
+  const { data: parts } = s ? await sb.from('deliverable_parts').select('title, status, visible, deliverable_files(count)').eq('project_id', projectId).order('ord') : { data: null };
+  if (s && parts) s.deliverables = delivered(parts);
   // What's worked, added by the client's team, applies straight away: it doesn't wait for a publish
   // And the brand's motion, once a lead has submitted it in the Motion tab
   return s ? { ...s, knowledge: readKnowledge(p?.content), motion: isSubmitted(p?.content) ? readMotion(p?.content) : undefined } : null;
@@ -45,7 +56,7 @@ export async function buildSnapshot(projectId: string): Promise<Snapshot> {
   const sb = adminClient();
   const { data: p, error } = await sb.from('projects').select('client, line, brand, content').eq('id', projectId).single();
   if (error) throw error;
-  const { data: parts } = await sb.from('deliverable_parts').select('title, status, visible').eq('project_id', projectId).order('ord');
+  const { data: parts } = await sb.from('deliverable_parts').select('title, status, visible, deliverable_files(count)').eq('project_id', projectId).order('ord');
   const brand = (p.brand || {}) as { core?: { name: string; hex: string; note?: string }[]; fonts?: { role: string; name: string; label?: string }[] };
   const content = (p.content || {}) as { guide?: Guide };
   const g = normaliseGuide(content.guide);
@@ -65,7 +76,7 @@ export async function buildSnapshot(projectId: string): Promise<Snapshot> {
     fonts: (brand.fonts || []).filter((f) => f.name).map((f) => ({ role: f.role, name: f.name, usage: f.label || '' })),
     // What the chat and connector know: each chapter's rules plus the text written on its Figma frames
     chapters: (guide?.chapters || []).map((c) => ({ id: c.id, title: c.title, rules: [...c.rules, ...chapterText(c).filter((t) => t.length > 24).map((t) => ({ title: 'From the guidelines', text: t }))].slice(0, 60) })),
-    deliverables: (parts || []).filter((d) => d.visible).map((d) => ({ title: d.title, status: d.status })),
+    deliverables: delivered(parts),
     guide: guide ? { ...guide, colours } : undefined,
     showcase: readShowcase(p.content),
     form: readForm(p.content),

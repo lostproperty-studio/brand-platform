@@ -36,7 +36,7 @@ const json = (x: unknown): Content[] => text(JSON.stringify(x, null, 1));
 
 const MAX_IMAGES = 6;
 const MAX_BYTES = 6_000_000; // base64 characters across one result
-const STATUS: Record<string, string> = { ready: 'ready', in_review: 'in review', in_production: 'in production, not available yet', not_in_scope: 'not in scope' };
+const STATUS: Record<string, string> = { ready: 'ready', in_review: 'in review', in_production: 'in production', not_in_scope: 'not in scope' };
 const NOT_WRITTEN = 'not written yet (the guidelines don\'t cover this point; don\'t invent it, ask Lost Property)';
 
 const findChapter = (s: Snapshot, q: string) => { const l = q.toLowerCase().trim(); return s.chapters.find((x) => x.id === q || x.title.toLowerCase() === l) || s.chapters.find((x) => x.title.toLowerCase().includes(l) || (l.length > 2 && l.includes(x.title.toLowerCase()))); };
@@ -135,7 +135,7 @@ export async function callTool(name: string, args: Record<string, unknown>, kit:
     }
     case 'list_templates': {
       const part = kit.templatesPart;
-      if (!kit.templates.length) return text(`No templates have been published in this kit yet${part ? ` (Templates: ${STATUS[part.status as string] || part.status})` : ''}. Work from the guidelines and tokens instead, and ask Lost Property if a template is needed.`);
+      if (!kit.templates.length) return text(`No templates have been published in this kit yet${part?.status === 'not_in_scope' ? ' (templates aren’t in scope for this brand)' : ''}. Work from the guidelines and tokens instead, and ask Lost Property if a template is needed.`);
       return json({ templates: kit.templates.map((t) => ({ id: t.id, name: t.name, status: STATUS[t.status] || t.status })), note: 'get_template with an id returns the HTML. A status other than ready means Lost Property hasn\'t signed it off yet.' });
     }
     case 'get_template': {

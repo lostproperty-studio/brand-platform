@@ -5,7 +5,7 @@ import type { Snapshot } from '@/lib/ai/project';
 import { fillMedia, type Block, type BlockMedia } from '@/lib/figma/blocks';
 import { withFigmaLogos } from '@/lib/portal/logo';
 import { readFonts, FONT_BUCKET } from '@/lib/projects/fonts';
-import { weightName, type ProjectFont } from '@/lib/fonts';
+import { fontKeys, weightName, type ProjectFont } from '@/lib/fonts';
 import { systemFor, TYPE_IDS, TYPE_USE, SPACE_RULES } from '@/lib/guideSystem';
 import { templateLabel } from '@/lib/kit/build';
 import { fileLink } from '@/lib/mcp/links';
@@ -31,7 +31,8 @@ const idFor = (prefix: string, path: string) => prefix + createHash('sha1').upda
  *  Font files are left out unless the studio shares them. */
 export async function kitFiles(p: Pick<KitProject, 'id' | 'content'>): Promise<KitFile[]> {
   const { data } = await adminClient().from('deliverable_parts').select('key, status, visible, deliverable_files(path, storage_path)').eq('project_id', p.id).eq('visible', true);
-  const rows = (data || []).flatMap((d) => ((d.deliverable_files || []) as { path: string; storage_path: string | null }[]).map((f) => ({ ...f, part: d.key as string, status: d.status as string })));
+  // Published files are available: the brief's status no longer holds them back (only "not in scope" is passed on)
+  const rows = (data || []).flatMap((d) => ((d.deliverable_files || []) as { path: string; storage_path: string | null }[]).map((f) => ({ ...f, part: d.key as string, status: d.status === 'not_in_scope' ? 'not_in_scope' : 'ready' })));
   const files = withFigmaLogos(rows, p.content, { part: 'assets', status: 'ready' });
   const share = readConnector(p.content).shareFontFiles;
   return files.filter((f) => f.storage_path && (share || !FONT_FILE.test(f.path)));
@@ -96,7 +97,8 @@ export function kitTokens(s: Snapshot, content: unknown, fonts: ProjectFont[], f
   for (const c of s.colours) color[slug(c.name) || slug(c.role) || c.hex.slice(1)] = { $type: 'color', $value: c.hex, $description: [c.name, c.role].filter(Boolean).join(' · ') };
   const pc = (content || {}) as { typeScale?: never; dsProfile?: never };
   const sys = systemFor(s.guide?.system, { typeScale: pc.typeScale, profile: pc.dsProfile, fonts: fonts.filter((f) => f.files.length) });
-  const family = (role: string) => s.fonts.find((f) => f.role === role)?.name || fonts.find((f) => f.role === role)?.name || role;
+  const keys = fontKeys(s.fonts.length ? s.fonts : fonts);
+  const family = (role: string) => s.fonts.find((f) => f.role === role)?.name || fonts.find((f) => f.role === role)?.name || keys[role] || role;
   const caseName: Record<string, string> = { upper: 'uppercase', lower: 'lowercase', sentence: 'sentence case', title: 'title case', smallcaps: 'small caps' };
   const typography: Record<string, unknown> = {};
   for (const id of TYPE_IDS) {
@@ -112,7 +114,7 @@ export function kitTokens(s: Snapshot, content: unknown, fonts: ProjectFont[], f
     const weights = [...new Set([...fileWeights, ...uses.map((id) => sys.type[id].weight)])].sort((a, b) => a - b);
     const styles = (w: number) => [...new Set((pf?.files || []).filter((x) => x.weight === w).map((x) => x.style))];
     const licensed = (pf?.files || []).filter((x) => x.licence === 'licensed');
-    font[f.role] = {
+    font[keys[f.role] || f.role] = {
       family: { $type: 'fontFamily', $value: [f.name, 'sans-serif'] },
       $description: f.usage || undefined,
       weights: Object.fromEntries(weights.map((w) => { const u = uses.filter((id) => sys.type[id].weight === w); return [weightName(w).toLowerCase().replace(/\s+/g, '-'), { $type: 'fontWeight', $value: w,

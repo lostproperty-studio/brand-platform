@@ -1,4 +1,5 @@
 import { aiRulesMd } from '@/lib/aiRules';
+import { fontKeys } from '@/lib/fonts';
 // Builds the kit of parts from a project: open, standard files any tool or person can use.
 // Output is a flat list of files (path → content) that is committed to the project's repository
 // and copied to storage for portal downloads.
@@ -30,8 +31,9 @@ export function tokens(input: KitInput) {
   const color: Record<string, unknown> = {};
   for (const c of input.colours) color[slugify(c.name) || slugify(c.role)] = { $type: 'color', $value: c.hex, $description: c.role };
   const font: Record<string, unknown> = {};
+  const keys = fontKeys(input.fonts);
   for (const f of input.fonts) {
-    font[f.role] = {
+    font[keys[f.role]] = {
       family: { $type: 'fontFamily', $value: [f.name, f.role === 'body' ? 'sans-serif' : 'sans-serif'] },
       weight: { $type: 'fontWeight', $value: f.weight },
       ...(f.size ? { size: { $type: 'dimension', $value: { value: f.size, unit: 'px' } } } : {}),
@@ -47,7 +49,8 @@ export function tokens(input: KitInput) {
 
 function cssVars(input: KitInput) {
   const lines = input.colours.map((c) => `  --color-${slugify(c.name) || slugify(c.role)}: ${c.hex};`);
-  input.fonts.forEach((f) => lines.push(`  --font-${f.role}: '${f.name}', sans-serif;`));
+  const keys = fontKeys(input.fonts);
+  input.fonts.forEach((f) => lines.push(`  --font-${keys[f.role]}: '${f.name}', sans-serif;`));
   return `/* ${input.client} brand tokens v${input.version}. Generated from tokens/${input.slug}.tokens.json */\n:root {\n${lines.join('\n')}\n}\n`;
 }
 
