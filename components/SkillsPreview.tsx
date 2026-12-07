@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Check, ChevronDown, Download, Eye, EyeOff, Loader2, TriangleAlert, X } from 'lucide-react';
+import { Check, ChevronDown, Download, Eye, EyeOff, Loader2, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { TryWithClaude } from '@/components/TryWithClaude';
 
 type Skill = { id: string; title: string; blurb: string; shown: boolean; md: string; reference: string; files: string[]; checks: { ok: boolean; text: string }[] };
 const I = { size: 14, strokeWidth: 1.75, 'aria-hidden': true } as const;
@@ -12,6 +13,7 @@ export function SkillsPreview({ projectId, slug, onClose }: { projectId: string;
   const [data, setData] = useState<{ skills: Skill[]; hidden: boolean } | null>(null);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [trying, setTrying] = useState<{ id: string; title: string } | null>(null);
   useEffect(() => { fetch(`/api/projects/${projectId}/skills`).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) setErr(j.error || 'Couldn’t read the skills.'); else { setData(j); setOpen(j.skills[0]?.id || null); } }); }, [projectId]);
   const save = async (body: Record<string, unknown>) => { const r = await fetch(`/api/projects/${projectId}/skills`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) setErr((await r.json().catch(() => ({}))).error || 'Couldn’t save.'); };
   const setShown = (id: string, shown: boolean) => { setData((d) => d && { ...d, skills: d.skills.map((s) => (s.id === id ? { ...s, shown } : s)) }); save({ skill: id, shown }); };
@@ -40,6 +42,7 @@ export function SkillsPreview({ projectId, slug, onClose }: { projectId: string;
               <div className="rm2-row">
                 <label className="fp-check"><input type="checkbox" checked={s.shown} onChange={(e) => setShown(s.id, e.target.checked)} />Show this skill to the client</label>
                 <span style={{ flex: 1 }} />
+                <button type="button" className="btn" onClick={() => setTrying({ id: s.id, title: `the ${s.title} skill` })}><Sparkles {...I} />Try it with Claude</button>
                 <a className="btn" href={`/api/p/${slug}/skills/${s.id}`} download><Download {...I} />Download it</a>
               </div>
             </div> : null}
@@ -47,5 +50,6 @@ export function SkillsPreview({ projectId, slug, onClose }: { projectId: string;
         </> : null}
       </div>
     </aside>
+    {trying ? <TryWithClaude projectId={projectId} source={`skill:${trying.id}`} title={trying.title} onClose={() => setTrying(null)} /> : null}
   </div>;
 }

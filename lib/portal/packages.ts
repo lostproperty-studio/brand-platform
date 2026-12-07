@@ -90,7 +90,8 @@ export async function resolvePackages(opts: { files: KitFileRow[]; content: unkn
     const ready = true;
     const formats = [...new Set([...kitFiles.map((f) => ext(f.path)), ...uploads.map((u) => ext(u.name)), ...(d.kind === 'colours' ? ['ASE', 'CSS', 'JSON'] : []), ...(d.kind === 'avatars' && generated ? ['SVG'] : [])])].filter(Boolean).slice(0, 5);
     // Taken out by the studio stays out, files or not; otherwise a package with files is on
-    const enabled = d.drafted ? (s.enabled === false ? false : !!s.enabled || kitFiles.length + uploads.length > 0) : true;
+    // Built from the kit (tokens, guidelines as text, templates): off until the studio has checked it and switched it on
+    const enabled = d.drafted ? (s.enabled === false ? false : !!s.enabled || kitFiles.length + uploads.length > 0) : d.section === 'builders' ? s.enabled === true : true;
     return {
       id: d.id, kind: d.kind, section: d.section, title: s.title || d.title, purpose: s.purpose ?? d.purpose,
       kitFiles, uploads, count, formats, bytes: uploads.reduce((n, u) => n + u.bytes, 0),

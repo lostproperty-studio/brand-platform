@@ -9,7 +9,7 @@ import { readProfile } from '@/lib/designProfile';
 // each with the folder path it gets in the download and where it's stored.
 export async function dsSource(pc: PortalCtx) {
   const storage = new Map<string, string>();
-  for (const f of pc.files) if (f.storage_path && (pc.preview || f.partStatus === 'ready')) storage.set(f.path, f.storage_path);
+  for (const f of pc.files) if (f.storage_path && f.partStatus !== 'not_in_scope') storage.set(f.path, f.storage_path);
   const content = (pc.project.content || {}) as { guide?: { system?: GuideSystem }; typeScale?: TypeStyle[]; packages?: Record<string, { files?: { name: string; path: string; type: string }[]; hidden?: boolean }> };
   const pk = content.packages || {};
   for (const [key, folder] of [['images', 'imagery'], ['graphics', 'graphics']] as const) {

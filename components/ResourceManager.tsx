@@ -2,11 +2,12 @@
 import { useEffect, useState } from 'react';
 import { relativeUploadName } from '@/lib/filePath';
 import { useRouter } from 'next/navigation';
-import { Check, Download, Eye, EyeOff, FolderUp, ImagePlus, Loader2, Plus, RotateCw, Star, Trash2, Upload, X } from 'lucide-react';
+import { Check, Download, Eye, EyeOff, FolderUp, ImagePlus, Loader2, Plus, RotateCw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 import type { Package } from '@/lib/portal/packages';
 import type { RefreshReport } from '@/lib/portal/packageReport';
 import { PackagePreview, SystemPreview } from '@/components/portal/ResourceVisuals';
 import { SkillsPreview } from '@/components/SkillsPreview';
+import { TryWithClaude } from '@/components/TryWithClaude';
 
 type Colour = { name: string; hex: string; role?: string };
 type Stamp = { refreshedAt?: string; refreshedRev?: number };
@@ -20,6 +21,8 @@ const ago = (iso?: string) => {
 const ALWAYS = ['logos', 'colours', 'fonts'];
 /** Added when the brand has them */
 const OPTIONAL = ['avatars', 'icons', 'images', 'graphics'];
+/** Built from the kit: the client sees them only once the studio has checked them and switched them on */
+const BUILT = ['tokens', 'guidelines', 'templates'];
 /** Files dropped onto a package, with dropped folders opened up and each file keeping its place in them (the same
  *  path "Upload a folder" gives), so a dropped folder's subfolders survive into the download */
 async function filesFromDrop(dt: DataTransfer): Promise<File[]> {
@@ -65,6 +68,7 @@ export function ResourceManager({ projectId, slug, packages, colours, logoUrl, c
   const [busy, setBusy] = useState<string | null>(null);
   const [stamps, setStamps] = useState<Record<string, Stamp>>(() => ({ ...ai, ...Object.fromEntries(packages.map((p) => [p.id, { refreshedAt: p.refreshedAt, refreshedRev: p.refreshedRev }])) }));
   const [sure, setSure] = useState<string | null>(null);
+  const [trying, setTrying] = useState<{ source: string; title: string } | null>(null);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [dsOpen, setDsOpen] = useState(false);
   useEffect(() => { if (!dsOpen) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.dp2-pop')) setDsOpen(false); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [dsOpen]);
@@ -117,7 +121,7 @@ export function ResourceManager({ projectId, slug, packages, colours, logoUrl, c
 
   /** Caught up with the guidelines? */
   const fresh = (id: string) => { const st = stamps[id]; return !st?.refreshedAt ? 'never' : (st.refreshedRev ?? 0) < guideRev ? 'behind' : 'ok'; };
-  const status = (p: Package) => !p.enabled ? { t: 'Not added', c: 'off' } : p.hidden ? { t: 'Hidden', c: 'off' } : p.empty ? { t: 'Empty, so not shown', c: 'off' } : !p.ready ? { t: 'Waiting on the kit', c: 'warn' } : { t: 'Shown to the client', c: 'live' };
+  const status = (p: Package) => !p.enabled ? (BUILT.includes(p.kind) ? { t: 'Not shown to the client yet', c: 'off' } : { t: 'Not added', c: 'off' }) : p.hidden ? { t: 'Hidden', c: 'off' } : p.empty ? { t: 'Empty, so not shown', c: 'off' } : !p.ready ? { t: 'Waiting on the kit', c: 'warn' } : { t: 'Shown to the client', c: 'live' };
   const freshLine = (id: string) => { const f = fresh(id); return <span className={'rm2-fresh ' + f}>{busy === id ? 'Refreshing…' : f === 'never' ? 'Not refreshed yet' : f === 'behind' ? 'Guidelines changed since the last refresh' : `Up to date · ${ago(stamps[id]?.refreshedAt)}`}</span>; };
   const refreshBtn = (id: string, label = 'Refresh') => <button type="button" className="rm2-ic" onClick={(e) => { e.stopPropagation(); refresh(id); }} disabled={!!busy} aria-label={`${label}: bring it up to date with the guidelines`} data-tip="Refresh from the guidelines">{busy === id ? <Loader2 {...I} className="spin" /> : <RotateCw {...I} />}</button>;
 
@@ -192,6 +196,7 @@ export function ResourceManager({ projectId, slug, packages, colours, logoUrl, c
           <div className="rm2-pane-b rm2-ds">{designProfile}</div>
         </aside>
       </div> : null}
+      {trying ? <TryWithClaude projectId={projectId} source={trying.source} title={trying.title} onClose={() => setTrying(null)} /> : null}
       {skillsOpen ? <SkillsPreview projectId={projectId} slug={slug} onClose={() => setSkillsOpen(false)} /> : null}
       {report ? <div className="rm2-back rm2-center" onMouseDown={(e) => { if (e.target === e.currentTarget) setReport(null); }}>
         <div className="rm2-rep" role="dialog" aria-modal="true" aria-labelledby="rep-t">
@@ -216,6 +221,7 @@ export function ResourceManager({ projectId, slug, packages, colours, logoUrl, c
             <div className="rm2-row">
               <span className={'rm2-dot ' + status(cur).c} aria-hidden /><span>{status(cur).t}</span><span style={{ flex: 1 }} />
               {OPTIONAL.includes(cur.kind) ? <button className="btn" onClick={() => { act(cur.drafted ? { action: 'patch', pkg: cur.id, enabled: false } : { action: 'patch', pkg: cur.id, hidden: true }, `${cur.title} hidden from the portal. Its files are kept; add it again any time, or delete it to start fresh.`); setOpen(null); }}><EyeOff {...I} />Hide from the portal</button>
+                : BUILT.includes(cur.kind) ? <button className={'btn' + (cur.enabled ? '' : ' solid')} onClick={() => act({ action: 'patch', pkg: cur.id, enabled: !cur.enabled, hidden: false }, cur.enabled ? `${cur.title} hidden from the client.` : `${cur.title} is now in the client’s Resources.`)}>{cur.enabled ? <><EyeOff {...I} />Hide from the client</> : <><Eye {...I} />Show to the client</>}</button>
                 : <button className="btn" onClick={() => act({ action: 'patch', pkg: cur.id, hidden: !cur.hidden })}>{cur.hidden ? <><Eye {...I} />Show to the client</> : <><EyeOff {...I} />Hide from the client</>}</button>}
             </div>
             <label className="rm2-f"><span>Name</span><input className="in" defaultValue={cur.title} key={cur.id + 't'} onBlur={(e) => e.target.value.trim() && e.target.value !== cur.title && act({ action: 'patch', pkg: cur.id, title: e.target.value.trim() })} /></label>
@@ -255,6 +261,7 @@ export function ResourceManager({ projectId, slug, packages, colours, logoUrl, c
           <div className="rm2-pane-f">
             {cur.custom || OPTIONAL.includes(cur.kind) ? (() => { const n = cur.uploads.length + cur.kitFiles.length; return <button className={'btn' + (sure === cur.id ? ' danger' : '')} onClick={() => { if (sure !== cur.id) { setSure(cur.id); setTimeout(() => setSure((v) => (v === cur.id ? null : v)), 5000); return; } setSure(null); act({ action: 'remove-package', pkg: cur.id, kit: cur.kitFiles.map((f) => f.path) }, `${cur.title} deleted${n ? `, with its ${n} file${n === 1 ? '' : 's'}` : ''}.`); setOpen(null); }}><Trash2 {...I} />{sure === cur.id ? (n ? `Click again to delete it and its ${n} file${n === 1 ? '' : 's'}` : 'Click again to delete it') : 'Delete package'}</button>; })() : null}
             <span style={{ flex: 1 }} />
+            {cur.kind === 'tokens' || cur.kind === 'guidelines' ? <button type="button" className="btn" onClick={() => setTrying({ source: cur.kind, title: cur.title })} disabled={cur.empty}><Sparkles {...I} />Try it with Claude</button> : null}
             <button className="btn" onClick={() => refresh(cur.id)} disabled={!!busy}>{busy === cur.id ? <Loader2 {...I} className="spin" /> : <RotateCw {...I} />}Refresh</button>
             {!cur.empty ? <a className="btn solid" href={`/api/p/${slug}/package/${cur.id}`} download><Download {...I} />Download as the client gets it</a> : <span className="btn solid" aria-disabled style={{ opacity: .4 }}><Check {...I} />Nothing to download yet</span>}
           </div>
