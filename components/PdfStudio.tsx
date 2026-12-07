@@ -394,7 +394,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const feature = imgs[Math.min(spec.pick, Math.max(0, imgs.length - 1))];
   const logoOpts: [LogoPlace, string][] = [['none', 'No logo'], ['top-left', 'Top left'], ['top-right', 'Top right'], ['centre', 'Centre'], ['bottom-left', 'Bottom left'], ['bottom-right', 'Bottom right']];
   const alignSeg = (v: Look['align'], set: (x: Look['align']) => void) => <Seg value={v} set={set} label="Alignment" opts={[['left', <AlignLeft key="l" {...I} />, 'Left'], ['centre', <AlignCenter key="c" {...I} />, 'Centre']]} />;
-  const vSeg = (v: VAlign, set: (x: VAlign) => void) => <Seg value={v} set={set} label="Vertical position" opts={[['top', 'Top', 'Top margin'], ['hang', 'Hang', 'From the hang line'], ['centre', 'Mid', 'Centre'], ['bottom', 'Base', 'Bottom margin']]} />;
+  const vSeg = (v: VAlign, set: (x: VAlign) => void) => <Seg value={v} set={set} label="Vertical position" opts={[['top', 'Top', 'Top margin'], ['hang', 'Low', 'Lower down the grid'], ['centre', 'Mid', 'Centre'], ['bottom', 'Base', 'Bottom margin']]} />;
   const fitSeg = (v: Fit, set: (x: Fit) => void) => <Seg value={v} set={set} label="Fit" opts={[['cover', 'Fill'], ['contain', 'Fit']]} />;
   const logoPick = (value: string | undefined, set: (k: string | undefined) => void, label: string, auto: string) => <select className="pd2-in" value={value || ''} onChange={(e) => set(e.target.value || undefined)} aria-label={label}>
     <option value="">{auto}</option>{logos.map((l) => <option key={l.key} value={l.key}>{l.name}{l.light ? ' (for dark backgrounds)' : ''}</option>)}</select>;
@@ -403,7 +403,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   // ---------- Design: the guideline editor's panel for what's selected, over the linked master
   const fontsTb: ToolbarFont[] = fonts.map((f) => ({ role: f.role, label: f.name, name: f.name, weights: f.weights || [] }));
   const selItem = dsel?.item !== undefined ? shown?.items?.[dsel.item] : undefined;
-  const elKind = (() => { const el = dsel?.el; if (!el || el === 'items') return null; if (el.startsWith('img:') || el.startsWith('itemimg:')) return 'image'; if (el.includes('.')) { const eid = el.split('.')[1]; const e = selItem ? itemEls(selItem).find((x) => x.id === eid) : undefined; return e?.kind === 'image' || (e?.kind === 'frame' && e.look?.fill && e.look.fill.type !== 'colour' && e.look.fill.type !== 'gradient') ? 'image' : e?.kind === 'frame' || e?.kind === 'spacer' ? 'frame' : e?.kind === 'icon' ? 'icon' : 'text'; } return 'text'; })();
+  const elKind = (() => { const el = dsel?.el; if (!el || el === 'items' || el === HEAD) return null; if (el.startsWith('img:') || el.startsWith('itemimg:')) return 'image'; if (el.includes('.')) { const eid = el.split('.')[1]; const e = selItem ? itemEls(selItem).find((x) => x.id === eid) : undefined; return e?.kind === 'image' || (e?.kind === 'frame' && e.look?.fill && e.look.fill.type !== 'colour' && e.look.fill.type !== 'gradient') ? 'image' : e?.kind === 'frame' || e?.kind === 'spacer' ? 'frame' : e?.kind === 'icon' ? 'icon' : 'text'; } return 'text'; })();
   const crumbs = !shown || !dsel ? [] : [
     { label: shown.kind === 'columns' ? 'Auto layout' : shown.kind[0].toUpperCase() + shown.kind.slice(1), sel: { block: shown.id } as Sel },
     ...(dsel.item !== undefined ? [{ label: `Frame ${dsel.item + 1}`, sel: { block: shown.id, item: dsel.item } as Sel }] : []),
@@ -422,43 +422,68 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const others = entries.filter((e) => !mine.includes(e));
   const dropEntry = (id: string) => { const e = entries.find((x) => x.id === id); if (e && ov.block) setBlockOv(e.drop(ov.block)); };
   const chEntry = (e: (typeof entries)[number]) => <li key={e.id}><span><i aria-hidden />{e.group !== 'Section' && e.group !== 'Text' ? <b>{e.group} · </b> : null}{e.label}</span><button type="button" className="pd2-reset" onClick={() => dropEntry(e.id)} aria-label={`Reset ${e.label.toLowerCase()} to the guidelines`} title="Back to the guidelines"><RotateCcw {...I} size={13} /></button></li>;
-  const layersEl = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: '4px 10px' }}><b className="pd2-lh" style={{ display: 'block', padding: '4px 0' }}>Layers</b>Title slides and dividers have no layers. Their words and colours are in the Slide tab.</p> : <div className="pd3-layers"><LayersPanel block={shown} title={crumbs[0]?.label || 'Section'} sel={dsel} multi={[]} select={(s0) => { setDsel(s0); setTab('design'); }}       hide={(at, hidden) => { if (!hidden) return; const it = shown.items?.[at.i]; hideSel(at.el && it ? { block: shown.id, item: at.i, el: `${it.id}.${at.el}` } : { block: shown.id, item: at.i }); }}       rename={() => setMsg('Layer names come from the guidelines. Rename them there.')}       move={(from, to) => { if (from.el !== undefined || to.el !== undefined || to.pos === 'inside') { setMsg('Moving things between frames changes the guidelines, so do it there.'); return; } const l = [...(shown.items || [])]; const [x] = l.splice(from.i, 1); const at = Math.max(0, Math.min(l.length, to.i - (from.i < to.i ? 1 : 0) + (to.pos === 'after' ? 1 : 0))); l.splice(at, 0, x); editBlock(shown.id, { items: l }); setDsel({ block: shown.id, item: at }); }} /></div>;
-  const designTab = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: 16 }}>Title slides and dividers have no section. Use the Slide tab.</p> : <div className="pd3-design">
-    <section className="pd2-sec pd3-linked" aria-label="Linked to the guidelines">
-      <p className="pd3-lk"><Link2 {...I} /><span><b>Linked to Guidelines.</b> The words and pictures come from the guidelines and follow every change there. Layout and formatting changes here are for this PDF only.</span></p>
-      <nav className="pd3-crumbs" aria-label="Selection">{crumbs.map((c, i) => <span key={i}>{i ? <ChevronRight {...I} size={12} /> : null}<button type="button" aria-current={i === crumbs.length - 1 ? 'true' : undefined} onClick={() => setDsel(c.sel)}>{c.label}</button></span>)}</nav>
-      <div className="pd3-acts">
-        <a className="btn" href={guideHref(shown.id)}><ArrowUpRight {...I} />{elKind === 'text' ? 'Edit the words in Guidelines' : elKind === 'image' ? 'Replace in Guidelines' : 'Edit in Guidelines'}</a>
-        {dsel && (dsel.el || dsel.item !== undefined) ? <button type="button" className="btn" onClick={() => hideSel()}><EyeOff {...I} />Leave out of the PDF</button> : null}
-      </div>
-    </section>
-    <section className="pd2-sec pd3-changes" aria-label="Changed in this PDF">
-      <p className="pd2-h">Changed in this PDF{entries.length ? <span className="pd3-n">{entries.length}</span> : null}{entries.length ? <button type="button" className="pd2-reset" onClick={() => setBlockOv(undefined)} aria-label="Reset this slide’s formatting to the guidelines" title="Reset the whole slide to the guidelines"><RotateCcw {...I} size={13} /></button> : null}</p>
-      {!entries.length ? <p className="pd2-note">Nothing yet: this slide looks exactly like the guidelines. Anything you change below is marked here (and with a pink dot on the slide), and can be put back.</p> : <>
-        {mine.length ? <ul className="pd3-ch">{mine.map(chEntry)}</ul> : <p className="pd2-note">The selection follows the guidelines.</p>}
-        {others.length ? <details className="pd3-more"><summary>{others.length} more on this slide</summary><ul className="pd3-ch">{others.map(chEntry)}</ul></details> : null}
-      </>}
-    </section>
-    <Inspector sel={dsel} setSel={setDsel} ch={{ ...curCh, blocks: [shown] }} colours={colours} editBlock={editBlock} pickImage={linkedMsg} sys={sys} setSys={setSys}
-      openStyles={() => setTab('doc')} onDelete={() => hideSel()} fonts={fontsTb} />
-    {cfg.space && Object.keys(cfg.space).length ? <p className="pd2-note" style={{ padding: '0 16px 16px' }}>Spacing rules changed for the PDF are in Document. <button type="button" className="pd3-lnk" onClick={() => save({ ...cfg, space: {} })}>Use the guidelines’ spacing</button></p> : null}
+  const layersEl = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: '4px 10px' }}><b className="pd2-lh" style={{ display: 'block', padding: '4px 0' }}>Layers</b>Title slides and dividers have no layers. Click their words to change them; their colours are in Design.</p> : <div className="pd3-layers"><LayersPanel block={shown} title={`Content · ${crumbs[0]?.label || 'Section'}`} sel={dsel} multi={[]} select={(s0) => { setDsel(s0); setTab('design'); }}
+      slide={{ name: `Slide ${cur.page || ''}`.trim(), on: !dsel, select: () => { setDsel(null); setTab('design'); }, head: hasHeadFrame ? { el: HEAD, fields: (['eyebrow', 'heading', 'body'] as const).filter((f) => headFields[f]) } : undefined }}       hide={(at, hidden) => { if (!hidden) return; const it = shown.items?.[at.i]; hideSel(at.el && it ? { block: shown.id, item: at.i, el: `${it.id}.${at.el}` } : { block: shown.id, item: at.i }); }}       rename={() => setMsg('Layer names come from the guidelines. Rename them there.')}       move={(from, to) => { if (from.el !== undefined || to.el !== undefined || to.pos === 'inside') { setMsg('Moving things between frames changes the guidelines, so do it there.'); return; } const l = [...(shown.items || [])]; const [x] = l.splice(from.i, 1); const at = Math.max(0, Math.min(l.length, to.i - (from.i < to.i ? 1 : 0) + (to.pos === 'after' ? 1 : 0))); l.splice(at, 0, x); editBlock(shown.id, { items: l }); setDsel({ block: shown.id, item: at }); }} /></div>;
+  // ---------- A frame placed on the grid: its columns and rows, as numbers, with its size in pixels
+  const gridPlace = (which: 'head' | 'body') => { const a = which === 'head' ? spec.headArea : spec.bodyArea; if (!a) return null;
+    const bx = areaBox(cfg, a), rows = cfg.grid.rows || 11, own = !!ov.place?.[which];
+    const n2 = (v: number, max: number, set: (n: number) => void, label: string) => <input className="dp-in pd3-n2" type="number" min={1} max={max} value={v} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= max) set(n); }} aria-label={label} />;
+    const put = (c: [number, number], r: [number, number]) => setPlace(which, { c: [Math.min(c[0], c[1]), Math.max(c[0], c[1])], r: [Math.min(r[0], r[1]), Math.max(r[0], r[1])] });
+    return <DpSec title="Position on the grid" extra={own ? <button type="button" className="pd2-reset" onClick={() => setPlace(which, undefined)} aria-label="Back to where the layout puts it" title="Back to the layout’s place"><RotateCcw {...I} size={13} /></button> : undefined}>
+      <DpRow label="Columns"><span className="pd3-rng">{n2(a.c[0], cfg.grid.cols, (n) => put([n, a.c[1]], a.r), 'First column')}<i>to</i>{n2(a.c[1], cfg.grid.cols, (n) => put([a.c[0], n], a.r), 'Last column')}<i>of {cfg.grid.cols}</i></span></DpRow>
+      <DpRow label="Rows"><span className="pd3-rng">{n2(a.r[0], rows, (n) => put(a.c, [n, a.r[1]]), 'First row')}<i>to</i>{n2(a.r[1], rows, (n) => put(a.c, [a.r[0], n]), 'Last row')}<i>of {rows}</i></span></DpRow>
+      <p className="dp-tip" style={{ padding: 0 }}>W {Math.round(bx.width)} × H {Math.round(bx.height)} px. Drag its edges on the slide, or use the arrow keys (⇧ to resize). It snaps to the grid.</p>
+    </DpSec>; };
+  const setHL = (p: Partial<HeadLayout>) => { const n = { ...(latest.current.slides[cur.id]?.headLayout || {}), ...p } as Record<string, unknown>; for (const k of Object.keys(n)) if (n[k] === undefined) delete n[k]; setOv({ headLayout: Object.keys(n).length ? n as HeadLayout : undefined }); };
+  const HL = ov.headLayout || {};
+  const headPanel = !shown ? null : <aside className="dp" aria-label="Design panel">
+    <DpHead title="Frame" sub="Header · auto layout" />
+    {gridPlace('head')}
+    <DpSec title="Auto layout" icon={<Rows3 {...I} />} extra={ov.headLayout ? <button type="button" className="pd2-reset" onClick={() => clear('headLayout')} aria-label="Reset the header’s auto layout" title="Reset"><RotateCcw {...I} size={13} /></button> : undefined}>
+      <DpRow label="Gap" hint="Between the label, headline and introduction"><DpPx value={HL.gap} placeholder="Auto" set={(n) => setHL({ gap: n })} label="Gap between texts" icon={Rows3} step={4} max={400} /></DpRow>
+      <DpRow label="Across"><DpSeg value={(HL.x || (L.align === 'centre' ? 'center' : 'start')) as Pos} set={(v) => setHL({ x: v })} label="Align across" opts={[['start', 'Left', AlignStartVertical], ['center', 'Centre', AlignCenterVertical], ['end', 'Right', AlignEndVertical]]} /></DpRow>
+      <DpRow label="Down"><DpSeg value={(HL.y || 'start') as Pos} set={(v) => setHL({ y: v })} label="Align down" opts={[['start', 'Top', AlignStartHorizontal], ['center', 'Middle', AlignCenterHorizontal], ['end', 'Bottom', AlignEndHorizontal]]} /></DpRow>
+    </DpSec>
+    <DpSec title="Inside">
+      <div className="pd3-frames">{(['eyebrow', 'heading', 'body'] as const).filter((f) => headFields[f]).map((f) => <button key={f} type="button" onClick={() => setDsel({ block: shown.id, el: f })}><Rows3 {...I} /><span>{({ eyebrow: 'Label', heading: 'Headline', body: 'Introduction' })[f]}</span><i>{(shown[f] || '').replace(/\s+/g, ' ').slice(0, 22)}</i></button>)}</div>
+    </DpSec>
+  </aside>;
+  const designTab = !shown || !curCh || !master ? null : <div className="pd3-design">
+    <div className="pd3-linkbar"><Link2 {...I} size={13} /><span>Words and pictures are linked to Guidelines. Layout changes here are for the PDF only.</span><a href={guideHref(shown.id)}><ArrowUpRight {...I} size={13} />{elKind === 'text' ? 'Edit words' : elKind === 'image' ? 'Replace' : 'Open'}</a></div>
+    {entries.length ? <details className="pd3-changes"><summary><i aria-hidden />{entries.length} change{entries.length === 1 ? '' : 's'} in this PDF{mine.length && dsel ? ` · ${mine.length} here` : ''}<button type="button" className="pd2-reset" onClick={(e) => { e.preventDefault(); setBlockOv(undefined); }} aria-label="Reset this slide’s formatting to the guidelines" title="Reset the whole slide to the guidelines"><RotateCcw {...I} size={13} /></button></summary>
+      <ul className="pd3-ch">{[...mine, ...others].map(chEntry)}</ul></details> : null}
+    {dsel?.el === HEAD ? headPanel : <Inspector sel={dsel} setSel={setDsel} ch={{ ...curCh, blocks: [shown] }} colours={colours} editBlock={editBlock} pickImage={linkedMsg} sys={sys} setSys={setSys}
+      openStyles={() => setTab('doc')} onDelete={() => hideSel()} fonts={fontsTb} pdf sectionTop={gridPlace('body')} />}
+    {dsel && (dsel.el || dsel.item !== undefined) && dsel.el !== HEAD && dsel.el !== 'items' ? <div className="pd3-leave"><button type="button" className="btn" onClick={() => hideSel()}><EyeOff {...I} />Leave out of the PDF <kbd>⌫</kbd></button></div> : null}
+    {cfg.space && Object.keys(cfg.space).length ? <p className="pd2-note" style={{ padding: '0 12px 12px' }}>Spacing rules changed for the PDF are in Document. <button type="button" className="pd3-lnk" onClick={() => save({ ...cfg, space: {} })}>Use the guidelines’ spacing</button></p> : null}
   </div>;
-
   const slideTab = <>
+    <DpHead title="Slide" sub={`${cur.kind === 'title' ? 'Title slide' : cur.kind === 'divider' ? `Chapter ${cur.n} divider` : cur.label}${cur.page ? ` · page ${cur.page}` : ' · left out'}`} />
     <section className="pd2-sec" aria-label="This slide">
-      <p className="pd2-h">{cur.kind === 'title' ? 'Title slide' : cur.kind === 'divider' ? `Chapter ${cur.n} divider` : cur.label}</p>
-      {cur.kind === 'section' ? <p className="pd2-note">{cfg.v === 2 ? 'The header starts at the top margin; frames and pictures hang from the hang line.' : 'The header (label, headline, introduction) sits above the hang line; the body hangs from it.'} Select anything on the slide to format it in Design.</p>
+      {cur.kind === 'section' ? <p className="pd2-note">{spec.bodyArea ? 'The header and content are frames on the grid. Select one to move or resize it, on the slide or here; it snaps to the columns and rows.' : 'Select anything on the slide to format it.'}</p>
         : <p className="pd2-note">{cur.kind === 'title' ? 'These words are only in the PDF. Click them on the slide to change them.' : 'Click the chapter name or introduction on the slide to change them for the PDF only.'}</p>}
       {cur.kind === 'divider' && cfg.dividers?.[cur.chapter] && (cfg.dividers[cur.chapter].title || cfg.dividers[cur.chapter].intro) ? <button type="button" className="btn" onClick={() => { const d = { ...(cfg.dividers || {}) }; delete d[cur.chapter]; save({ ...cfg, dividers: d }); }}>Use the chapter’s own words</button> : null}
       {skipKey ? <label className="pd2-check"><input type="checkbox" checked={!skip.has(skipKey)} onChange={() => toggleSkip(skipKey)} />{cur.kind === 'divider' ? 'Include this chapter in the PDF' : 'Include this slide in the PDF'}</label> : null}
     </section>
+    {cur.kind === 'section' && shown ? <section className="pd2-sec" aria-label="Frames on this slide">
+      <p className="pd2-h">Frames{ov.place || ov.headLayout ? <button type="button" className="pd2-reset" onClick={() => clear('place', 'headLayout')} aria-label="Put the frames back where the layout puts them" title="Back to the layout’s places"><RotateCcw {...I} size={13} /></button> : null}</p>
+      <div className="pd3-frames">
+        {hasHeadFrame ? <button type="button" onClick={() => setDsel({ block: shown.id, el: HEAD })}><Rows3 {...I} /><span>Header</span><i>{spec.headArea ? areaName(spec.headArea) : ''}</i></button> : null}
+        <button type="button" onClick={() => setDsel({ block: shown.id })}><Grid3x3 {...I} /><span>Content</span><i>{spec.bodyArea ? areaName(spec.bodyArea) : ''}</i></button>
+      </div>
+    </section> : null}
     <section className="pd2-sec" aria-label="Position">
       <p className="pd2-h">Position</p>
       <Row label="Align" over={has('align')} onReset={() => clear('align')}>{alignSeg(L.align, (v) => setOv({ align: v }))}</Row>
-      {cur.kind !== 'section' ? <Row label="Words sit" over={has('valign')} onReset={() => clear('valign')}>{vSeg(L.valign, (v) => setOv({ valign: v }))}</Row> : null}
-      <Row label={cur.kind === 'section' ? 'Header' : 'Headline'} over={has('head')} onReset={() => clear('head')}><SpanPick value={spec.head} cols={cfg.grid.cols} set={(v) => setOv({ head: v })} label="Header columns" /></Row>
-      <Row label="Body" over={has('body')} onReset={() => clear('body')}><SpanPick value={spec.body} cols={cfg.grid.cols} set={(v) => setOv({ body: v })} label="Body columns" /></Row>
-      <p className="pd2-note">Columns count across the grid, 1 to {cfg.grid.cols}. {cur.kind === 'section' ? 'The section’s frames stretch across the body’s columns.' : 'Headline and text side by side when their columns don’t meet.'}</p>
+      {cur.kind !== 'section' ? <>
+        <Row label="Words sit" over={has('valign')} onReset={() => clear('valign')}>{vSeg(L.valign, (v) => setOv({ valign: v }))}</Row>
+        <Row label="Headline" over={has('head')} onReset={() => clear('head')}><SpanPick value={spec.head} cols={cfg.grid.cols} set={(v) => setOv({ head: v })} label="Headline columns" /></Row>
+        <Row label="Text" over={has('body')} onReset={() => clear('body')}><SpanPick value={spec.body} cols={cfg.grid.cols} set={(v) => setOv({ body: v })} label="Text columns" /></Row>
+        <p className="pd2-note">Columns count across the grid, 1 to {cfg.grid.cols}. Headline and text sit side by side when their columns don’t meet.</p>
+      </> : !spec.bodyArea ? <>
+        <Row label="Header" over={has('head')} onReset={() => clear('head')}><SpanPick value={spec.head} cols={cfg.grid.cols} set={(v) => setOv({ head: v })} label="Header columns" /></Row>
+        <Row label="Body" over={has('body')} onReset={() => clear('body')}><SpanPick value={spec.body} cols={cfg.grid.cols} set={(v) => setOv({ body: v })} label="Body columns" /></Row>
+      </> : null}
     </section>
     {spec.canBleed ? <section className="pd2-sec" aria-label="Picture">
       <p className="pd2-h">Picture</p>
@@ -482,17 +507,9 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         {allUrls[L.image] ? <><Row label="Focal point" over={has('focus')} onReset={() => clear('focus')}><span className="pd2-note">{L.focus[0]}% · {L.focus[1]}%</span></Row><Focus url={allUrls[L.image]} value={L.focus} set={(v) => setOv({ focus: v })} /></> : null}
       </> : null}
     </section>
-    <section className="pd2-sec" aria-label="On the slide">
-      <p className="pd2-h">On the slide</p>
-      {cur.kind !== 'title' ? <Row label="Header" over={has('header')} onReset={() => clear('header')}><label className="pd2-check"><input type="checkbox" checked={L.header} onChange={(e) => setOv({ header: e.target.checked })} />Chapter name</label></Row> : null}
-      {cur.kind !== 'title' ? <Row label="Page no." over={has('pageNumber')} onReset={() => clear('pageNumber')}><label className="pd2-check"><input type="checkbox" checked={L.pageNumber} onChange={(e) => setOv({ pageNumber: e.target.checked })} />Page number</label></Row> : null}
-      <Row label="Logo" over={has('logo')} onReset={() => clear('logo')}><select className="pd2-in" value={L.logo} onChange={(e) => setOv({ logo: e.target.value as LogoPlace })} aria-label="Logo position">{logoOpts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Row>
-      {L.logo !== 'none' && logos.length ? <Row label="Logo file" over={has('logoFile')} onReset={() => clear('logoFile')}>{logoPick(ov.logoFile, (k) => setOv({ logoFile: k }), 'Logo file for this slide', `Document’s: ${slideLogo && !ov.logoFile ? slideLogo.name : 'automatic'}`)}</Row> : null}
-      {L.logo !== 'none' && !logos.length ? <p className="pd2-note">No logo files in the kit yet. Add them under assets/logo in Resources.</p> : null}
-    </section>
     <div className="pd2-foot">
       <button type="button" className="btn" disabled={!Object.keys(ov).length} onClick={() => { const slides = { ...cfg.slides }; delete slides[cur.id]; save({ ...cfg, slides }); }}><RotateCcw {...I} />Reset this slide</button>
-      <button type="button" className="btn" onClick={() => setTab('doc')}>Edit {kindName} defaults</button>
+      <button type="button" className="btn" onClick={() => setTab('doc')}>Page furniture and {kindName} defaults</button>
     </div>
   </>;
 
@@ -508,6 +525,12 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     <Row label="Text"><Swatches value={l.ink} colours={colours} set={(h) => setKind(k, { ink: h })} label={`${name} text colour`} /></Row>
     <Row label="Align">{alignSeg(l.align, (v) => setKind(k, { align: v }))}</Row>
     {k !== 'section' ? <Row label="Words sit">{vSeg(l.valign, (v) => setKind(k, { valign: v }))}</Row> : null}
+    {k !== 'section' ? <><Row label="Picture"><span className="pd2-note">{l.image ? 'Behind every ' + (k === 'title' ? 'title' : 'divider') : 'None'}</span></Row>
+      <Pics label={`${name} background picture`} value={l.image} pics={withCurrent(l.image)} set={(p) => setKind(k, { image: p || undefined })} onUpload={async (f) => { const p = await upload(f); if (p) setKind(k, { image: p }); }} />
+      {l.image ? <Row label="Tint"><input className="pd2-range" type="range" min={0} max={90} step={5} value={l.dim} onChange={(e) => setKind(k, { dim: Number(e.target.value) })} aria-label={`${name}: background colour over the picture, in percent`} /></Row> : null}</> : null}
+  </div>; };
+  const furnBlock = (k: 'title' | 'divider' | 'section', name: string) => { const l = lookOf(k); return <div className="pd2-kind" key={'f' + k}>
+    <h4>{name}</h4>
     <Row label="Logo"><select className="pd2-in" value={l.logo} onChange={(e) => setKind(k, { logo: e.target.value as LogoPlace })} aria-label={`${name} logo`}>{logoOpts.map(([x, t]) => <option key={x} value={x}>{t}</option>)}</select></Row>
     {k !== 'title' ? <Row label="Show"><div style={{ display: 'grid', gap: 4 }}>
       <label className="pd2-check"><input type="checkbox" checked={l.header} onChange={(e) => setKind(k, { header: e.target.checked })} />Chapter name</label>
@@ -515,9 +538,6 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       {k === 'divider' ? <><label className="pd2-check"><input type="checkbox" checked={cfg.divider.number} onChange={(e) => setKind('divider', { number: e.target.checked })} />Chapter number</label>
         <label className="pd2-check"><input type="checkbox" checked={cfg.divider.intro} onChange={(e) => setKind('divider', { intro: e.target.checked })} />Introduction</label></> : null}
     </div></Row> : null}
-    {k !== 'section' ? <><Row label="Picture"><span className="pd2-note">{l.image ? 'Behind every ' + (k === 'title' ? 'title' : 'divider') : 'None'}</span></Row>
-      <Pics label={`${name} background picture`} value={l.image} pics={withCurrent(l.image)} set={(p) => setKind(k, { image: p || undefined })} onUpload={async (f) => { const p = await upload(f); if (p) setKind(k, { image: p }); }} />
-      {l.image ? <Row label="Tint"><input className="pd2-range" type="range" min={0} max={90} step={5} value={l.dim} onChange={(e) => setKind(k, { dim: Number(e.target.value) })} aria-label={`${name}: background colour over the picture, in percent`} /></Row> : null}</> : null}
   </div>; };
   const autoMain = logos.find((l) => !l.light) || logos[0], autoLight = logos.find((l) => l.light);
 
@@ -531,27 +551,11 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       {cfg.v === 2 ? null : <Row label="New grid"><button type="button" className="btn" onClick={() => save(toV2(cfg))}><RotateCcw {...I} />Use the new default grid and layouts</button></Row>}
       {cfg.v === 2 ? null : <p className="pd2-note">Moves this deck to the layout library’s grid: 22 columns with 5px gutters, headers from the top margin and each kind of section laid out as designed. Each slide’s own columns are cleared.</p>}
     </section>
-    <section className="pd2-sec" aria-label="Hang lines">
-      <p className="pd2-h">Hang lines</p>
-      <p className="pd2-note">{cfg.v === 2 ? 'Every section’s header starts at the top margin and its frames and pictures hang from the same line, so the deck reads as one. Headlines, text and statements sit in the middle of the slide.' : 'Every section’s body hangs from the same line, so the deck reads as one. Its header (label, headline, introduction) sits above the line, its last line the header gap above it.'}</p>
-      <Row label="Content"><div className="pd2-ins" style={{ gridTemplateColumns: '1fr 72px', alignItems: 'center' }}><input className="pd2-range" type="range" min={cfg.margins.top} max={SLIDE_H - cfg.margins.bottom - 100} step={4} value={cfg.hang.content} onChange={(e) => save({ ...cfg, hang: { ...cfg.hang, content: Number(e.target.value) } })} aria-label="Content hang line, pixels down the slide" /><Num label="Content hang line" hideLabel value={cfg.hang.content} min={0} max={SLIDE_H} step={4} set={(n) => save({ ...cfg, hang: { ...cfg.hang, content: n } })} /></div></Row>
-      {cfg.v === 2 ? null : <Row label="Header gap"><div className="pd2-ins" style={{ gridTemplateColumns: '1fr 72px', alignItems: 'center' }}><input className="pd2-range" type="range" min={0} max={200} step={4} value={cfg.headerGap} onChange={(e) => save({ ...cfg, headerGap: Number(e.target.value) })} aria-label="Space between the header and the hang line, in pixels" /><Num label="Header gap" hideLabel value={cfg.headerGap} min={0} max={400} step={4} set={(n) => save({ ...cfg, headerGap: n })} /></div></Row>}
-      <Row label="Dividers"><div className="pd2-ins" style={{ gridTemplateColumns: '1fr 72px', alignItems: 'center' }}><input className="pd2-range" type="range" min={cfg.margins.top} max={SLIDE_H - cfg.margins.bottom - 100} step={4} value={cfg.hang.divider} onChange={(e) => save({ ...cfg, hang: { ...cfg.hang, divider: Number(e.target.value) } })} aria-label="Divider hang line, pixels down the slide" /><Num label="Divider hang line" hideLabel value={cfg.hang.divider} min={0} max={SLIDE_H} step={4} set={(n) => save({ ...cfg, hang: { ...cfg.hang, divider: n } })} /></div></Row>
-    </section>
     <section className="pd2-sec" aria-label="Guideline styles">
       <p className="pd2-h">Guideline styles on a slide</p>
       <p className="pd2-note">Sections keep the guidelines’ frames, rules, fills and spacing. This sets how much larger they are on a slide than on the web page.</p>
       <Row label="Scale"><div className="pd2-ins" style={{ gridTemplateColumns: '1fr 72px', alignItems: 'center' }}><input className="pd2-range" type="range" min={0.8} max={3} step={0.05} value={cfg.scale} onChange={(e) => save({ ...cfg, scale: Number(e.target.value) })} aria-label="Scale of the guideline’s frames and spacing" /><Num label="Scale" hideLabel value={cfg.scale} min={0.8} max={3} step={0.05} set={(n) => save({ ...cfg, scale: n })} /></div></Row>
       {Object.keys(cfg.space).length ? <Row label="Spacing"><button type="button" className="btn" onClick={() => save({ ...cfg, space: {} })}><RotateCcw {...I} />Use the guidelines’ spacing rules</button></Row> : null}
-    </section>
-    <section className="pd2-sec" aria-label="Logo">
-      <p className="pd2-h">Logo</p>
-      {logos.length ? <>
-        <Row label="On light">{logoPick(cfg.logo.main, (k) => save({ ...cfg, logo: { ...cfg.logo, main: k } }), 'Logo on light backgrounds', `Automatic: ${autoMain?.name || 'none'}`)}</Row>
-        <Row label="On dark">{logoPick(cfg.logo.light, (k) => save({ ...cfg, logo: { ...cfg.logo, light: k } }), 'Logo on dark backgrounds', `Automatic: ${autoLight?.name || autoMain?.name || 'none'}`)}</Row>
-        <div className="pd3-logos">{[['#ffffff', cfg.logo.main], ['#111111', cfg.logo.light]].map(([bg]) => { const l = logoFor(logos, cfg, inkOnHex(bg as string)); return <span key={bg} style={{ background: bg }}>{l ? <img src={l.url} alt={l.name} /> : null}</span>; })}</div>
-        <p className="pd2-note">Slides with light text use the dark-background logo. A slide can pick its own in the Slide tab.</p>
-      </> : <p className="pd2-note">No logo files in the kit yet. Add them under assets/logo in Resources.</p>}
     </section>
     <section className="pd2-sec" aria-label="Type styles">
       <p className="pd2-h">Type styles{Object.keys(cfg.styles).length ? <button type="button" className="pd2-reset" onClick={() => save({ ...cfg, styles: {} })} aria-label="Reset every style to the guide’s" title="Reset every style to the guide’s"><RotateCcw {...I} size={13} /></button> : null}</p>
@@ -575,21 +579,50 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         </div>
       </details>; })}</div>
     </section>
+    <section className="pd2-sec" aria-label="Page furniture">
+      <p className="pd2-h">Page furniture</p>
+      <p className="pd2-note">The chapter name, page numbers and logo on each kind of slide. A slide can change its own below.</p>
+      {furnBlock('title', 'Title slide')}{furnBlock('divider', 'Dividers')}{furnBlock('section', 'Content slides')}
+      <h4 className="pd2-sub">Logo files</h4>
+      {logos.length ? <>
+        <Row label="On light">{logoPick(cfg.logo.main, (k) => save({ ...cfg, logo: { ...cfg.logo, main: k } }), 'Logo on light backgrounds', `Automatic: ${autoMain?.name || 'none'}`)}</Row>
+        <Row label="On dark">{logoPick(cfg.logo.light, (k) => save({ ...cfg, logo: { ...cfg.logo, light: k } }), 'Logo on dark backgrounds', `Automatic: ${autoLight?.name || autoMain?.name || 'none'}`)}</Row>
+        <div className="pd3-logos">{[['#ffffff', cfg.logo.main], ['#111111', cfg.logo.light]].map(([bg]) => { const l = logoFor(logos, cfg, inkOnHex(bg as string)); return <span key={bg} style={{ background: bg }}>{l ? <img src={l.url} alt={l.name} /> : null}</span>; })}</div>
+        <p className="pd2-note">Slides with light text use the dark-background logo. A slide can pick its own under On this slide.</p>
+      </> : <p className="pd2-note">No logo files in the kit yet. Add them under assets/logo in Resources.</p>}
+    </section>
+    <section className="pd2-sec" aria-label="On this slide">
+      <p className="pd2-h">On this slide</p>
+      <p className="pd2-note">{cur.kind === 'title' ? 'Title slide' : cur.kind === 'divider' ? `Chapter ${cur.n} divider` : cur.label}. Changes here are for this slide only.</p>
+      {cur.kind !== 'title' ? <Row label="Header" over={has('header')} onReset={() => clear('header')}><label className="pd2-check"><input type="checkbox" checked={L.header} onChange={(e) => setOv({ header: e.target.checked })} />Chapter name</label></Row> : null}
+      {cur.kind !== 'title' ? <Row label="Page no." over={has('pageNumber')} onReset={() => clear('pageNumber')}><label className="pd2-check"><input type="checkbox" checked={L.pageNumber} onChange={(e) => setOv({ pageNumber: e.target.checked })} />Page number</label></Row> : null}
+      <Row label="Logo" over={has('logo')} onReset={() => clear('logo')}><select className="pd2-in" value={L.logo} onChange={(e) => setOv({ logo: e.target.value as LogoPlace })} aria-label="Logo position">{logoOpts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Row>
+      {L.logo !== 'none' && logos.length ? <Row label="Logo file" over={has('logoFile')} onReset={() => clear('logoFile')}>{logoPick(ov.logoFile, (k) => setOv({ logoFile: k }), 'Logo file for this slide', `Document’s: ${slideLogo && !ov.logoFile ? slideLogo.name : 'automatic'}`)}</Row> : null}
+      {L.logo !== 'none' && !logos.length ? <p className="pd2-note">No logo files in the kit yet. Add them under assets/logo in Resources.</p> : null}
+    </section>
     <section className="pd2-sec" aria-label="Slide defaults">
       <p className="pd2-h">Slide defaults</p>
-      <p className="pd2-note">Colours and furniture for each kind of slide. A slide can change any of it in the Slide tab.</p>
+      <p className="pd2-note">Colours, alignment and pictures for each kind of slide. Select a slide’s background to change its own.</p>
       {kindBlock('title', 'Title slide')}{kindBlock('divider', 'Dividers')}{kindBlock('section', 'Content slides')}
     </section>
   </>;
 
   const linkChip = rects.sel && dsel?.el && (elKind === 'text' || elKind === 'image') ? <a className="pd3-chip" href={guideHref(shown?.id)} style={{ left: rects.sel.x, top: Math.max(0, rects.sel.y - 26) }} title="The words and pictures are the guidelines’ own. Change them there and the PDF follows.">
     <Link2 {...I} size={12} />Linked to Guidelines<span>· Edit in Guidelines</span></a> : null;
-  const overlay = cur.kind === 'section' ? <div className="pd3-ov" aria-hidden={!linkChip}>
+  const overlay = (z: number) => { if (cur.kind !== 'section') return null;
+    const which = placeOf(dsel), a = which === 'head' ? spec.headArea : which === 'body' ? spec.bodyArea : undefined, bx = a ? areaBox(cfg, a) : null;
+    return <div className="pd3-ov" aria-hidden={!linkChip}>
     {rects.marks.map((r, i) => <span key={i} className="pd3-mark" style={{ left: r.x + r.w - 5, top: r.y - 5 }} title="Changed in this PDF" />)}
     {rects.hover && (!rects.sel || rects.hover.x !== rects.sel.x || rects.hover.y !== rects.sel.y || rects.hover.w !== rects.sel.w) ? <span className="pd3-hov" style={{ left: rects.hover.x, top: rects.hover.y, width: rects.hover.w, height: rects.hover.h }} /> : null}
-    {rects.sel ? <span className={'pd3-sel' + (dsel?.el ? ' el' : dsel?.item !== undefined ? ' item' : '')} style={{ left: rects.sel.x, top: rects.sel.y, width: rects.sel.w, height: rects.sel.h }} /> : null}
+    {rects.sel && !bx ? <span className={'pd3-sel' + (dsel?.el ? ' el' : dsel?.item !== undefined ? ' item' : '')} style={{ left: rects.sel.x, top: rects.sel.y, width: rects.sel.w, height: rects.sel.h }} /> : null}
+    {bx && a && which ? <div className="pd3-place" style={{ left: bx.left * z, top: bx.top * z, width: bx.width * z, height: bx.height * z }}>
+      <span className="pd3-place-tag" onPointerDown={(e) => startDrag(e, which, 'move', z)} title="Drag to move it on the grid">{which === 'head' ? 'Header' : 'Content'} · {areaName(a)}</span>
+      <span className="pd3-move" onPointerDown={(e) => startDrag(e, which, 'move', z)} />
+      {(['l', 'r', 't', 'b'] as const).map((m) => <span key={m} className={'pd3-edge ' + m} onPointerDown={(e) => startDrag(e, which, m, z)} title="Drag to resize; it snaps to the grid" />)}
+    </div> : null}
     {linkChip}
-  </div> : null;
+  </div>; };
+  const keysList: [string, string][] = [['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['Esc', 'Select the frame around'], ['Enter', 'Select inside'], ['← → ↑ ↓', 'Move the header or content frame on the grid'], ['⇧ + arrows', 'Resize it a column or row'], ['⌫', 'Leave the selection out of the PDF'], ['⌘[  ⌘]', 'Move a frame earlier or later'], ['⇧⌘H', 'Leave this slide out'], ['?', 'These shortcuts']];
 
   return <div className="pd2-root">
     <style dangerouslySetInnerHTML={{ __html: fontCss + '\n' + typeCss + '\n' + guideCss }} />
@@ -604,6 +637,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       <button type="button" className="pd2-tog" aria-pressed={keysOpen} onClick={() => setKeysOpen((o) => !o)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts ?"><Keyboard {...I} /></button>
       <button type="button" className="btn solid" onClick={exportPdf} disabled={printing}>{printing ? <Loader2 {...I} className="spin" /> : <Download {...I} />}Export PDF</button>
     </div>
+    {keysOpen ? <div className="pd3-keys" role="dialog" aria-label="Keyboard shortcuts"><p className="dp-h">Keyboard shortcuts<button type="button" className="pd2-reset" onClick={() => setKeysOpen(false)} aria-label="Close">×</button></p><dl>{keysList.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl></div> : null}
     <div className="pd2-ui">
       <div className="pd2-left">
       <p className="pd2-lh">Slides</p>
@@ -623,11 +657,11 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       </div>
       <main className="pd2-stage" aria-label="Selected slide">
         <Fit>{(w) => <div ref={boxRef} className={'pd3-stage' + (cur.kind === 'section' ? ' picking' : '')} onMouseDownCapture={onDown} onMouseMove={onMove} onMouseLeave={() => { hoverNode.current = null; setRects((p) => ({ ...p, hover: null })); }}>
-          <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, grid: show.grid }} overlay={overlay}><Slide s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} /></SlideBox>
+          <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, grid: show.grid }} overlay={overlay(w / SLIDE_W)}><Slide s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} /></SlideBox>
         </div>}</Fit>
         <p className="pd2-cap">
           <span>{cur.kind === 'title' ? 'Title slide' : cur.kind === 'divider' ? `Chapter ${cur.n} divider` : `${curCh?.title} · ${cur.label}`}{cur.page ? ` · page ${cur.page}` : ' · left out'}</span>
-          {cur.kind === 'section' ? <span>· Click a section, frame, text or picture to format it. Esc selects the frame or section around it.</span> : null}
+          {cur.kind === 'section' ? <span>· Click the header, content, a frame, text or picture to format it. Esc selects the frame around; press ? for shortcuts.</span> : null}
           {overflow ? <span className="pd2-warn" role="status">{overflow}</span> : null}
         </p>
       </main>
@@ -645,6 +679,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
 
 /** The header frame's selection: an auto layout of the section's label, headline and introduction, PDF only */
 const HEAD = 'pd:head';
+/** A grid area, as people read it */
+const areaName = (a: Area) => `cols ${a.c[0]}–${a.c[1]} · rows ${a.r[0]}–${a.r[1]}`;
 const inkOnHex = (bg: string) => (bg === '#ffffff' ? '#111111' : '#ffffff');
 
 /** The space available for the big slide, in pixels of width: as wide as the column, as tall as the window allows */
