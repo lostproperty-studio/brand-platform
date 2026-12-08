@@ -21,16 +21,17 @@ export async function POST(_: Request, ctx: { params: Promise<{ id: string }> })
   const { data: p, error } = await sb.from('projects').select('client, line, content, figma_key, figma_page_id').eq('id', id).single();
   if (error || !p?.figma_key) return NextResponse.json({ error: 'Link a Figma file first.' }, { status: 400 });
 
+  // The guidelines page: in a file made from the template, the page named Guidelines wherever the link points.
+  // The scan row records it, so the review's later reads of the file look at the same page.
+  const gsrc = readSources(p.content, p).guidelines;
+  const where = gsrc ? await resolvePage(gsrc.key, gsrc.page, 'guidelines').catch(() => null) : null;
   const steps = ['Read the page', 'Read the text', 'Read colours and type', 'Find the assets', 'Check for gaps'].map((title) => ({ title, desc: '', state: 'waiting' }));
-  const { data: scan } = await sb.from('scans').insert({ project_id: id, figma_key: p.figma_key, page_id: p.figma_page_id, status: 'running', steps, created_by: user.id }).select('id').single();
+  const { data: scan } = await sb.from('scans').insert({ project_id: id, figma_key: gsrc?.key || p.figma_key, page_id: where?.page || p.figma_page_id, status: 'running', steps, created_by: user.id }).select('id').single();
   // done(i, desc): step i finished with a note on what it found; the next step shows as running.
   const done = async (i: number, desc: string, next = '') => { steps.forEach((s, j) => { s.state = j <= i ? 'done' : j === i + 1 ? 'running' : 'waiting'; }); steps[i].desc = desc; if (steps[i + 1] && next) steps[i + 1].desc = next; await sb.from('scans').update({ steps }).eq('id', scan!.id); };
 
   after(async () => { try {
     steps[0].state = 'running'; steps[0].desc = 'Opening the file'; await sb.from('scans').update({ steps }).eq('id', scan!.id);
-    // The guidelines page: in a file made from the template, the page named Guidelines wherever the link points
-    const gsrc = readSources(p.content, p).guidelines;
-    const where = gsrc ? await resolvePage(gsrc.key, gsrc.page, 'guidelines').catch(() => null) : null;
     const result = await scanFigmaPage(gsrc?.key || p.figma_key, where?.page || p.figma_page_id);
     // A file made from the studio template is read by its layer names: chapters from the Guidelines page, and the
     // logos, colours and type only from the Assets page (never from pictures of them in the guidelines)
@@ -42,7 +43,8 @@ export async function POST(_: Request, ctx: { params: Promise<{ id: string }> })
     // What's been found so far, written as it's found so the wizard can show it while the scan carries on
     const chapters = tpl?.chapters.length ? tpl.chapters.map((c, i) => ({ id: c.frames[0]?.id || String(i), title: c.title, pages: c.frames.length })) : result.chapters.map((c) => ({ id: c.id, title: c.title, pages: c.frames.length }));
     const meta: Record<string, unknown> = { file: result.fileName, page: result.pageName, template: !!tpl, chapters, stats: { ...result.stats, frames: tpl?.chapters.length ? tpl.chapters.reduce((n, c) => n + c.frames.length, 0) : result.stats.frames, assets: result.assets.length } };
-    const found = async (more: Record<string, unknown>) => { Object.assign(meta, more); await sb.from('scans').update({ meta }).eq('id', scan!.id); };
+    // Merged into what's stored, so the review's prepared questions and previews (written alongside) are never overwritten
+    const found = async (more: Record<string, unknown>) => { Object.assign(meta, more); const { data: cur } = await sb.from('scans').select('meta').eq('id', scan!.id).single(); await sb.from('scans').update({ meta: { ...((cur?.meta as object) || {}), ...meta } }).eq('id', scan!.id); };
     await found({});
     await done(0, `${(meta.stats as { frames: number }).frames} pages on “${result.pageName}”, in ${chapters.length} chapters`);
     await done(1, `${result.stats.texts} text layers read`);
@@ -90,7 +92,7 @@ export async function POST(_: Request, ctx: { params: Promise<{ id: string }> })
     await prepareReview(scan!.id).catch(() => null);
     await layouts;
     steps.forEach((s) => { s.state = 'done'; }); steps[4].desc = `${items.length} things checked`;
-    await sb.from('scans').update({ status: 'done', steps, finished_at: new Date().toISOString(), meta: { ...meta, questions: items.length } }).eq('id', scan!.id);
+    await sb.from('scans').update({ status: 'done', steps, finished_at: new Date().toISOString(), }).eq('id', scan!.id);
   } catch (e) {
     await sb.from('scans').update({ status: 'failed', error: String((e as Error).message || e).slice(0, 500) }).eq('id', scan!.id);
   } });
