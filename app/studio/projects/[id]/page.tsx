@@ -45,7 +45,6 @@ import { signFontUrls } from '@/lib/projects/fonts';
 import { fontFaceCss } from '@/lib/fonts';
 import { readFonts } from '@/lib/projects/fonts';
 import { fontState, fontsNeedingLicence } from '@/lib/fonts';
-import { TierSetting } from '@/components/TierPicker';
 import { ResourceManager } from '@/components/ResourceManager';
 import { ShowcaseEditor } from '@/components/ShowcaseEditor';
 import { HomeIntro } from '@/components/HomeIntro';
@@ -60,7 +59,7 @@ import { pdfPaths } from '@/lib/pdf';
 import { roles as dsRoles } from '@/lib/designSystem';
 import { buildSnapshot } from '@/lib/projects/snapshot';
 import type { KitFileRow } from '@/lib/portal/context';
-import { tierLabel, tierOf } from '@/lib/playbook';
+import { tierOf } from '@/lib/playbook';
 import { Overview, type OverviewData } from '@/components/Overview';
 import { portalShot } from '@/lib/projects/overview';
 import { SwitchesSetting } from '@/components/SwitchesSetting';
@@ -123,7 +122,6 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const content = (p.content || {}) as { guide?: Guide };
   const guide = normaliseGuide(content.guide);
   const tier = tierOf(content);
-  const drafts = guide ? guide.chapters.flatMap((c) => c.blocks).filter((b) => b.draft === 'draft').length : 0;
   const missing = guide ? guide.chapters.flatMap((c) => c.blocks).filter((b) => b.draft === 'missing').length : 0;
   const { count: openCount } = await sb.from('requests').select('id', { count: 'exact', head: true }).eq('status', 'open');
   // What's changed and what's published: the Publish control at the top of every section, and the overview's versions
@@ -138,8 +136,6 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         return { ok: !!rs && left === 0, title: !rs ? 'No review session yet' : left ? `Review: ${left} note${left === 1 ? '' : 's'} still open` : 'Review: all notes dealt with', note: rs ? `Last session ${new Date(rs.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.` : 'Start a review session in the guidelines editor, with the pink Review button.', href: '?tab=guidelines', cta: rs ? 'Open the editor' : 'Start a review' }; })(),
       { ok: fonts.length > 0 && pendingFonts.length === 0, title: !fonts.length ? 'No typefaces added' : pendingFonts.length ? `Typefaces: ${pendingFonts.length} still need licensed files` : 'Typefaces: all licensed', note: pendingFonts.map((f) => `${f.name || f.label}: ${fontState(f) === 'none' ? 'no files' : fontState(f) === 'mixed' ? 'some trial files' : 'trial files'}`).join(' · '), href: `?tab=typefaces`, cta: pendingFonts.length ? 'Add licensed files' : 'Open typefaces' },
       { ok: !!guide, title: guide ? `Guidelines: ${guide.chapters.filter((c) => !c.hidden && (!c.id.startsWith('draft-') || c.blocks.some((b) => !b.draft))).length} chapters` : 'Guidelines not built yet', note: guide ? '' : 'Builds the client’s online guidelines from the Figma page.', href: `?tab=guidelines`, cta: guide ? 'Edit guidelines' : 'Build guidelines' },
-      ...(guide && (drafts || missing) ? [{ ok: false, title: `${tierLabel(tier)} tier: ${[drafts ? `${drafts} draft section${drafts === 1 ? '' : 's'} to check` : '', missing ? `${missing} missing` : ''].filter(Boolean).join(', ')}`, note: 'Drafts and missing items stay hidden from the client until you accept them.', href: `?tab=guidelines`, cta: 'Check drafts' }] : []),
-      ...(!tier ? [{ ok: false, title: 'Guide tier not set', note: 'Choose Essentials, Standard or Comprehensive below.', href: '', cta: '' }] : []),
       { ok: !!p.repo_full_name, title: p.repo_full_name ? 'Kit built' : 'Kit not built yet', note: '', href: '', cta: '' }
     ];
     // The dashboard: portal status, sharing and views, edits, team, files
@@ -222,7 +218,6 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     body = <div className="ss">
       {sec('address', 'Portal address', <PortalAddress projectId={p.id} host={portalAddr.replace(/^https?:\/\//, '').replace(/\/[^/]*$/, '')} slug={p.slug} />)}
       {sec('portal', 'Portal version', <PortalVersionSetting projectId={p.id} slug={p.slug} client={p.client} main={line.main} beta={line.beta} access={access} admin={me.role === 'admin'} />, 'Try the next portal on this client in Staging without changing what they see.')}
-      {sec('tier', 'Guide tier', <TierSetting projectId={p.id} tier={tier} hasGuide={!!guide} />)}
       {sec('sections', 'Sections and apps', <SwitchesSetting projectId={p.id} switches={readStates(p.content)} studioAi={studioAi} admin={me.role === 'admin'} />)}
       {sec('connector', 'Claude connector', <ConnectorSettings projectId={p.id} shareFontFiles={readConnector(p.content).shareFontFiles} />)}
       {sec('kit', 'Brand kit', <ProjectActions id={p.id} status={p.status} hasRepo={!!p.repo_full_name} />)}

@@ -58,7 +58,7 @@ Produce review items for a studio designer to confirm. When the input has "about
 - Prefer reading values from the scan. When the file doesn't define something the kit needs (logo in use: which file on which background, position and scale on the canvas, minimum size; line height; grid), add a kind "rule" item with a concrete proposal and say it was not found. Don't propose clear space rules; Lost Property describes the logo in use instead. Never propose tone of voice or other strategy; flag it as a question if it's missing.
 - Flag contradictions between copy and specimens as kind "conflict" with choice options.
 - List each real logo/asset layer as kind "asset" with a proposed file name: <client>-<asset>-<layout>-<version>.<ext>, lowercase, hyphens.
-- Keep found/proposal to 1–3 sentences each, plain British English, no marketing language. Include a one-line "why" in proposals where useful.
+- At most 40 items: the ones that matter most for the kit. Keep found/proposal to 1–3 sentences each, plain British English, no marketing language. Include a one-line "why" in proposals where useful.
 - Use chapter ids: setup, logo, type, colour, layout, imagery, voice, templates. Templates: one kind "question" item with input "multi" listing likely outputs.
 - node_id: the Figma frame or layer id the item refers to, when known.
 Always answer by calling the save_review tool once with every item. Do not reply in plain text.`;
@@ -68,22 +68,25 @@ export async function claudeItems(scan: FigmaScan, client: string, about?: { lin
   const anthropic = studioAnthropic();
   const compact = {
     client, ...(about?.line ? { about: about.line } : {}), ...(about?.brief ? { studio_notes: about.brief } : {}), file: scan.fileName, page: scan.pageName,
-    chapters: scan.chapters.map((c) => ({ id: c.id, title: c.title, frames: c.frames.map((f) => ({ id: f.id, text: f.texts.map((t) => `[${t.size}px ${t.font}${t.textCase !== 'ORIGINAL' ? ' ' + t.textCase : ''}] ${t.text}`).join(' | ').slice(0, 1800) })) })),
-    colours: scan.colours, type: scan.type, assets: scan.assets
+    chapters: scan.chapters.map((c) => ({ id: c.id, title: c.title, frames: c.frames.map((f) => ({ id: f.id, text: f.texts.map((t) => `[${t.size}px ${t.font}${t.textCase !== 'ORIGINAL' ? ' ' + t.textCase : ''}] ${t.text}`).join(' | ').slice(0, 1200) })) })),
+    colours: scan.colours.slice(0, 30), type: scan.type.slice(0, 40), assets: scan.assets.slice(0, 40)
   };
-  const res = await anthropic.messages.create({
+  // Streamed, so a long review isn't cut off by the request timing out
+  const res = await anthropic.messages.stream({
     model: 'claude-sonnet-5-5',
-    max_tokens: 16000,
+    max_tokens: 32000,
     system: SYSTEM + `\n\nTHE STUDIO PLAYBOOK (how Lost Property writes guidelines; word proposals in this style)\n${(await getPlaybook()).house}`,
     tools: [{ name: 'save_review', description: 'Save the review items.', input_schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { chapter: { type: 'string' }, kind: { type: 'string', enum: ['asset', 'value', 'rule', 'conflict', 'issue', 'question'] }, title: { type: 'string' }, found: { type: 'string' }, proposal: { type: 'string' }, input: { type: 'string', enum: ['confirm', 'choice', 'multi', 'text'] }, options: { type: 'array', items: { type: 'string' } }, recommend: { type: 'string' }, node_id: { type: ['string', 'null'] }, swatches: { type: 'array', items: { type: 'object', properties: { hex: { type: 'string' }, label: { type: 'string' } }, required: ['hex', 'label'] } } }, required: ['chapter', 'kind', 'title', 'found'] } } }, required: ['items'] } }],
-    tool_choice: { type: 'auto' },
+    tool_choice: { type: 'tool', name: 'save_review' },
     messages: [{ role: 'user', content: JSON.stringify(compact) }]
-  });
+  }).finalMessage();
   const call = res.content.find((b) => b.type === 'tool_use');
   if (!call || call.type !== 'tool_use') throw new Error(res.stop_reason === 'max_tokens' ? 'The review was too long to finish in one go. Try again, or split the Figma page.' : 'Claude didn’t return a review. Try the scan again.');
   // Item by item, so one malformed item is mended or dropped instead of stopping the whole scan
-  const raw = (call.input as { items?: unknown[] } | null)?.items;
-  if (!Array.isArray(raw)) throw new Error('Claude didn’t return a review. Try the scan again.');
+  // The list can come back written out as text; a review cut off at the length limit keeps the items it finished
+  let raw: unknown = (call.input as { items?: unknown } | null)?.items;
+  if (typeof raw === 'string') raw = parseItems(raw);
+  if (!Array.isArray(raw)) throw new Error(res.stop_reason === 'max_tokens' ? 'The review was too long to finish in one go. Try again.' : 'Claude didn’t return a review. Try the scan again.');
   const items = raw.map(mendItem).map((it) => ReviewItem.safeParse(it)).filter((r) => r.success).map((r) => r.data!);
   if (raw.length && !items.length) throw new Error('Claude’s review couldn’t be read. Try the scan again.');
   return items;
@@ -103,4 +106,14 @@ function mendItem(it: unknown): unknown {
   if (typeof o.kind === 'string' && ['multi', 'choice', 'text', 'confirm'].includes(o.kind)) { o.input = o.input || o.kind; o.kind = 'question'; }
   if (o.node_id === '') o.node_id = null;
   return o;
+}
+
+/** Items written out as JSON text, possibly cut off part way: every complete item is kept */
+function parseItems(text: string): unknown[] | undefined {
+  try { const v = JSON.parse(text); return Array.isArray(v) ? v : undefined; } catch { /* cut off: recover what's complete */ }
+  const start = text.indexOf('['); if (start < 0) return undefined;
+  for (let end = text.lastIndexOf('}'); end > start; end = text.lastIndexOf('}', end - 1)) {
+    try { const v = JSON.parse(text.slice(start, end + 1) + ']'); if (Array.isArray(v)) return v; } catch { /* try an earlier item */ }
+  }
+  return undefined;
 }
