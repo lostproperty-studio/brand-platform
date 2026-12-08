@@ -2,11 +2,11 @@
 import { useEffect, useRef } from 'react';
 import type { Guide, Block } from '@/lib/portal/guide';
 import type { BlockMedia } from '@/lib/figma/blocks';
-import { GuideBlock } from '@/components/portal/GuideBlock';
+import { FrameMedia, GuideBlock, lookVars } from '@/components/portal/GuideBlock';
 import { textProps } from '@/lib/textStyle';
 import {
-  SLIDE_H, SLIDE_W, areaBox, blockImages, bodyBlock, headerParts, isLightInk, logoFor, mergeBlock, rowBox, slideSpec, spanBox, visibleBlock,
-  type HeadLayout, type KitLogo, type LogoPlace, type PdfSettings, type Span, type Spec, type StyleId
+  SLIDE_H, SLIDE_W, areaBox, gradientCss, blockImages, bodyBlock, headerParts, isLightInk, logoFor, mergeBlock, rowBox, slideSpec, spanBox, visibleBlock,
+  type HeadLayout, type KitLogo, type SlideAdd, type LogoPlace, type PdfSettings, type Span, type Spec, type StyleId
 } from '@/lib/pdf';
 
 // One 1920×1080 slide. Title slides and dividers are set in the deck's own type styles. A section slide is the
@@ -27,7 +27,7 @@ const Paras = ({ text, className, style, field }: { text?: string; className: st
 function Logo({ logo, place, cfg }: { logo?: KitLogo; place: LogoPlace; cfg: PdfSettings }) {
   if (!logo || place === 'none') return null;
   const m = cfg.margins;
-  const st: React.CSSProperties = place === 'centre' ? { left: '50%', top: '50%', transform: 'translate(-50%, -50%)', height: 120 }
+  const st: React.CSSProperties = place === 'centre' ? { left: '50%', top: '50%', transform: 'translate(-50%, -50%)', height: 200, maxWidth: '50%' }
     : { [place.startsWith('top') ? 'top' : 'bottom']: Math.max(24, m[place.startsWith('top') ? 'top' : 'bottom'] / 2 - 24), [place.endsWith('left') ? 'left' : 'right']: m[place.endsWith('left') ? 'left' : 'right'] };
   return <img className="pd2-logo" src={logo.url} alt="" style={{ ...st, objectFit: 'contain', objectPosition: place.endsWith('right') ? 'right center' : place === 'centre' ? 'center' : 'left center' }} data-logo={logo.key} />;
 }
@@ -40,6 +40,19 @@ function Words({ value, fallback, onSave, id, tag: Tag = 'p', label }: { value?:
   return <Tag ref={ref as never} className={cls(id, 'pd2-ed')} contentEditable suppressContentEditableWarning spellCheck={false} role="textbox" aria-label={label}
     onBlur={(e) => { const v = (e.currentTarget as HTMLElement).innerText.trim(); if (v !== (value || fallback)) onSave(v === fallback ? '' : v); }}
     onKeyDown={(e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); (e.currentTarget as HTMLElement).blur(); } }} />;
+}
+
+/** Text boxes and frames added to the slide in the PDF, on the grid, stacked in order over everything else */
+function Adds({ adds, cfg, urls, onText }: { adds: SlideAdd[]; cfg: PdfSettings; urls: Record<string, string>; onText?: (id: string, v: string) => void }) {
+  return <>{adds.filter((a) => !a.hidden).map((a) => {
+    const bx = areaBox(cfg, a.area);
+    const st: React.CSSProperties = { left: bx.left, top: bx.top, width: bx.width, height: bx.height };
+    if (a.kind === 'text') return <div key={a.id} className="pd3-add pd3-add-t" data-add={a.id}
+      style={{ ...st, color: a.colour, textAlign: a.align === 'centre' ? 'center' : a.align || 'left', justifyContent: a.valign === 'center' ? 'center' : a.valign === 'end' ? 'flex-end' : 'flex-start' }}>
+      <Words id={a.style || 'body'} label="Text" value={a.text} fallback={onText ? 'Your text' : ''} onSave={onText ? (v) => onText(a.id, v) : undefined} />
+    </div>;
+    return <div key={a.id} className="pd3-add pd3-add-f" data-add={a.id} style={{ ...st, ...lookVars(a.look) }}><FrameMedia look={a.look} urls={urls} /></div>;
+  })}</>;
 }
 
 /** The background: colour, then a picture, then the colour again over it as much as the slide says */
@@ -88,7 +101,7 @@ function Fill({ m, url, fit, focus, style, className = 'pd3-bleed' }: { m: Block
   return <div className={className} style={style} data-bleed="">{url ? <img src={url} alt={m.caption || ''} style={{ objectFit: fit || (m.kind === 'graphic' ? 'contain' : 'cover'), objectPosition: pos(focus) }} /> : null}</div>;
 }
 
-export function Slide({ s, ctx, onWords }: { s: SlideInfo; ctx: SlideCtx; onWords?: (key: string, v: string) => void }) {
+export function Slide({ s, ctx, onWords, onAddText }: { s: SlideInfo; ctx: SlideCtx; onWords?: (key: string, v: string) => void; onAddText?: (id: string, v: string) => void }) {
   const { cfg, guide, urls, logos, client, total } = ctx;
   const ch = s.kind !== 'title' ? guide.chapters.find((c) => c.id === s.chapter) : undefined;
   const master: Block | undefined = s.kind === 'section' ? ch?.blocks.find((x) => x.id === s.block) : undefined;
@@ -106,10 +119,11 @@ export function Slide({ s, ctx, onWords }: { s: SlideInfo; ctx: SlideCtx; onWord
     <Logo logo={logo} place={look.logo} cfg={cfg} />
   </>;
   const shell = (kind: string, children: React.ReactNode, extra?: React.ReactNode, headL = m.left, coversR = false) =>
-    <div className={`pd2-s pd2-${kind} al-${look.align}${isLightInk(look.ink) ? ' on-dark' : ''}`} style={{ background: look.bg, color: look.ink }} data-slide={s.id}>
+    <div className={`pd2-s pd2-${kind} al-${look.align}${isLightInk(look.ink) ? ' on-dark' : ''}`} style={{ background: look.gradient ? gradientCss(look.gradient) : look.bg, color: look.ink }} data-slide={s.id}>
       <Back spec={spec} urls={urls} />{extra}
       {children}
       {furniture(headL, coversR)}
+      {ov.adds?.length ? <Adds adds={ov.adds} cfg={cfg} urls={urls} onText={onAddText} /> : null}
     </div>;
   // Title slides and dividers: the words sit between the margins, from the top margin, the hang line, the middle or the bottom margin
   const area: React.CSSProperties = { left: m.left, right: m.right, top: look.valign === 'hang' ? spec.hangY : m.top, bottom: m.bottom,

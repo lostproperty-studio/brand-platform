@@ -364,3 +364,19 @@ body.pd3-dragging, body.pd3-dragging * { cursor: grabbing !important; user-selec
 .pd3-keys dt, .pd3-keys dd { margin: 0; }
 .pd3-keys dd { color: var(--mute); }
 .pd2-tog:disabled { opacity: .35; cursor: default; }
+
+/* Text boxes and frames added to a slide in the PDF (Allow overrides) */
+.pd3-add { position: absolute; box-sizing: border-box; }
+.pd3-add-t { display: flex; flex-direction: column; }
+.pd3-add-t > * { margin: 0; white-space: pre-wrap; }
+.pd3-add-f { overflow: hidden; }
+.pd3-add-f::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 var(--fr-sw, 0) var(--fr-sc, transparent); }
+.pd3-add-f > .fr-m { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.pd3-stage .pd3-add-f:not([style*="background"]):empty { background: repeating-linear-gradient(45deg, rgba(127,127,127,.14) 0 14px, rgba(127,127,127,.06) 14px 28px); outline: 2px dashed rgba(127,127,127,.5); outline-offset: -2px; }
+.pd3-stage .pd3-add { cursor: move; }
+.pd3-stage .pd3-add .pd2-ed:focus { cursor: text; }
+.pd3-place-add { pointer-events: none; }
+.pd3-place-add .pd3-place-tag, .pd3-place-add .pd3-edge { pointer-events: auto; }
+.pd3-ab { z-index: 30; }
+.pd3-ta { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; margin-bottom: 8px; }
+.pd3-addly { border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 4px; }
