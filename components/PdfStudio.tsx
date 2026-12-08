@@ -1,18 +1,20 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, ChevronRight, Download, Eye, EyeOff, Grid3x3, Keyboard, Link2, Link2Off, Loader2, Redo2, RotateCcw, Rows3, Undo2 } from 'lucide-react';
+import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, Frame as FrameIc, ImagePlus, MousePointer2, SquarePlus, Trash2, Type as TypeIc, Copy, ChevronRight, Download, Eye, EyeOff, Grid3x3, Keyboard, Link2, Link2Off, Loader2, Redo2, RotateCcw, Rows3, Undo2 } from 'lucide-react';
 import type { Block, Guide } from '@/lib/portal/guide';
 import { defaultSystem, type GuideSystem, type SpaceRule } from '@/lib/guideSystem';
 import { groupOf, groupTexts, itemEls, textPart, ungroupTexts } from '@/lib/figma/blocks';
 import {
-  SLIDE_H, SLIDE_W, STYLE_IDS, STYLE_USE, areaBox, blockImages, cellAt, headerParts, canBecome, defaultStyles, diffBlock, logoFor, mergeBlock, ovEntries, readPdf, resolveStyles, slideSpec, toV2, slideSysCss, tidyOv, visibleBlock,
-  type Area, type BlockOv, type Fit, type HeadLayout, type Pos, type KitLogo, type Look, type LogoPlace, type PdfCase, type PdfSettings, type PdfStyle, type SlideOverrides, type StyleId, type VAlign
+  SLIDE_H, SLIDE_W, STYLE_IDS, STYLE_USE, areaBox, gradientCss, inkOn, blockImages, cellAt, headerParts, canBecome, defaultStyles, diffBlock, logoFor, mergeBlock, ovEntries, readPdf, resolveStyles, slideSpec, toV2, slideSysCss, tidyOv, visibleBlock,
+  type Area, type BlockOv, type Fit, type HeadLayout, type Pos, type KitLogo, type Look, type LogoPlace, type PdfCase, type PdfSettings, type PdfStyle, type SlideAdd, type SlideOverrides, type StyleId, type VAlign
 } from '@/lib/pdf';
 import { Slide, SlideBox, type SlideCtx, type SlideInfo } from '@/components/pdf/Slide';
 import { Focus, I, Num, Pics, Row, Seg, SpanPick, Swatches } from '@/components/pdf/controls';
 import { DpHead, DpPx, DpRow, DpSec, DpSeg, Inspector } from '@/components/GuideInspector';
 import type { Sel, ToolbarFont } from '@/components/GuideDock';
 import { LayersPanel } from '@/components/LayersPanel';
+import { FillPicker } from '@/components/FillPicker';
+import type { FrameLook } from '@/lib/figma/blocks';
 import '@/components/pdf/pdf.css';
 
 type Colour = { name: string; hex: string };
@@ -36,6 +38,14 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const [multi, setMulti] = useState<Sel[]>([]);
   const [tab, setTab] = useState<'design' | 'doc'>('design');
   const [keysOpen, setKeysOpen] = useState(false);
+  const [fillOpen, setFillOpen] = useState(false);
+  // Allow overrides: the adding toolbar, for text boxes and frames of the PDF's own. xsel is the added thing selected.
+  const [overrides, setOverrides] = useState(false);
+  const [xsel, setXsel] = useState<string | null>(null);
+  const [addFill, setAddFill] = useState(false);
+  const [dragAdd, setDragAdd] = useState<string | null>(null);
+  const addFileIn = useRef<HTMLInputElement>(null);
+  const fileIn = useRef<HTMLInputElement>(null);
   const [printing, setPrinting] = useState(false);
   const [msg, setMsg] = useState('');
   const [added, setAdded] = useState<Record<string, string>>({});
@@ -272,7 +282,20 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     return () => clearTimeout(t);
   }, [dsel, multi, cfg, cur.id, entries]); // eslint-disable-line react-hooks/exhaustive-deps
   const onDown = (e: React.MouseEvent) => {
-    if (cur.kind !== 'section' || (e.target as HTMLElement).closest('.pd3-chip, .pd3-place')) return;
+    const t0 = e.target as HTMLElement;
+    if (t0.closest('.pd3-chip, .pd3-place')) return;
+    // Something added to the slide: select it, and drag to move it on the grid (double-click a text to write in it)
+    const addNode = t0.closest<HTMLElement>('[data-add]');
+    if (addNode) {
+      if (t0.isContentEditable && document.activeElement === t0) return;
+      const id = addNode.dataset.add!, a = adds.find((x) => x.id === id);
+      e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.();
+      setMulti([]); setDsel(null); setXsel(id); setTab('design');
+      if (a) dragArea(e, a.area, (n) => editAdd(id, { area: n }), 'move', zoomNow());
+      return;
+    }
+    if (xsel) setXsel(null);
+    if (cur.kind !== 'section') return;
     e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); const s0 = selAt(e.target as HTMLElement);
     // Shift adds texts to the selection, to group them with ⌘G
     if (e.shiftKey && s0?.el && dsel?.el && textPart(s0.el) && textPart(dsel.el)) { const base = multi.length ? multi : [dsel]; const has = base.some((x) => x.el === s0.el); setMulti(has ? base.filter((x) => x.el !== s0.el) : [...base, s0]); setDsel(s0); setTab('design'); return; }
@@ -313,8 +336,12 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     setOv({ place: Object.keys(p).length ? p : undefined });
   };
   const drag = useRef(false);
-  const startDrag = (e: React.PointerEvent, which: 'head' | 'body', mode: 'move' | 'l' | 'r' | 't' | 'b', z: number) => {
+  const startDrag = (e: React.MouseEvent, which: 'head' | 'body', mode: 'move' | 'l' | 'r' | 't' | 'b', z: number) => {
     const a0 = which === 'head' ? spec.headArea : spec.bodyArea; if (!a0) return;
+    dragArea(e, a0, (a) => setPlace(which, a), mode, z);
+  };
+  /** Move or resize anything placed on the grid, snapping to its columns and rows */
+  const dragArea = (e: React.MouseEvent, a0: Area, put: (a: Area) => void, mode: 'move' | 'l' | 'r' | 't' | 'b', z: number) => {
     e.preventDefault(); e.stopPropagation();
     const b0 = areaBox(cfg, a0), x0 = e.clientX, y0 = e.clientY, cols = cfg.grid.cols, rows = cfg.grid.rows || 11;
     let last = JSON.stringify(a0); drag.current = true;
@@ -327,7 +354,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       if (mode === 't') r[0] = Math.min(r[1], cellAt(cfg, 0, b0.top + dy, 'start')[1]);
       if (mode === 'b') r[1] = Math.max(r[0], cellAt(cfg, 0, b0.top + b0.height + dy, 'end')[1]);
       const next = JSON.stringify({ c, r }); if (next === last) return; last = next;
-      setPlace(which, { c, r }); holding.current = true;
+      put({ c, r }); holding.current = true;
     };
     const up0 = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up0); holding.current = false; drag.current = false; document.body.classList.remove('pd3-dragging'); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up0); document.body.classList.add('pd3-dragging');
@@ -335,12 +362,37 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   /** Arrow keys move the selected frame a column or row; with Shift they make it a column or row bigger or smaller */
   const nudge = (which: 'head' | 'body', key: string, grow: boolean) => {
     const a = which === 'head' ? spec.headArea : spec.bodyArea; if (!a) return;
+    const n = nudged(a, key, grow); if (n) setPlace(which, n);
+  };
+  const nudged = (a: Area, key: string, grow: boolean): Area | null => {
     const cols = cfg.grid.cols, rows = cfg.grid.rows || 11, c: [number, number] = [...a.c], r: [number, number] = [...a.r];
     const dx = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0, dy = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
     if (grow) { c[1] = Math.max(c[0], Math.min(cols, c[1] + dx)); r[1] = Math.max(r[0], Math.min(rows, r[1] + dy)); }
     else { const sx = Math.max(1 - c[0], Math.min(cols - c[1], dx)), sy = Math.max(1 - r[0], Math.min(rows - r[1], dy)); c[0] += sx; c[1] += sx; r[0] += sy; r[1] += sy; }
-    setPlace(which, { c, r });
+    return { c, r };
   };
+
+  // ---------- Text boxes and frames added to the slide (Allow overrides), on the grid, in the PDF only
+  const adds = ov.adds || [];
+  const curAdd = xsel ? adds.find((a) => a.id === xsel) : undefined;
+  const setAdds = (next: SlideAdd[]) => setOv({ adds: next.length ? next : undefined });
+  const editAdd = (id: string, patch: Partial<SlideAdd>) => setAdds((latest.current.slides[cur.id]?.adds || []).map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  const newId = () => 'a' + Math.random().toString(36).slice(2, 9);
+  const addNew = (kind: 'text' | 'frame' | 'image') => {
+    const cols = cfg.grid.cols, rows = cfg.grid.rows || 11;
+    const w = Math.max(1, Math.round(cols * (kind === 'text' ? 0.45 : 0.3))), h = kind === 'text' ? 2 : Math.max(1, Math.round(rows * 0.45));
+    const c0 = Math.floor((cols - w) / 2) + 1, r0 = Math.floor((rows - h) / 2) + 1;
+    const a: SlideAdd = { id: newId(), kind: kind === 'text' ? 'text' : 'frame', area: { c: [c0, c0 + w - 1], r: [r0, r0 + h - 1] },
+      ...(kind === 'text' ? { style: 'headline' as const } : kind === 'frame' ? { look: { fill: { type: 'colour' as const, colour: colours[0]?.hex || '#EEEEEE' } } } : { name: 'Picture frame', look: {} }) };
+    setAdds([...adds, a]); setMulti([]); setDsel(null); setXsel(a.id); setTab('design'); setAddFill(false);
+  };
+  const removeAdd = (id: string) => { setAdds(adds.filter((a) => a.id !== id)); if (xsel === id) setXsel(null); };
+  const duplicateAdd = (id: string) => { const a = adds.find((x) => x.id === id); if (!a) return; const rows = cfg.grid.rows || 11; const dr = a.area.r[1] < rows ? 1 : 0; const n = { ...a, id: newId(), area: { c: a.area.c, r: [a.area.r[0] + dr, a.area.r[1] + dr] as [number, number] } }; setAdds([...adds, n]); setXsel(n.id); };
+  const stackAdd = (id: string, to: number) => { const l = [...adds]; const i = l.findIndex((a) => a.id === id); if (i < 0) return; const [x] = l.splice(i, 1); l.splice(Math.max(0, Math.min(l.length, to)), 0, x); setAdds(l); };
+  const zoomNow = () => (boxRef.current?.querySelector<HTMLElement>('.pd2-box')?.getBoundingClientRect().width || SLIDE_W) / SLIDE_W;
+  const editAddText = (id: string) => requestAnimationFrame(() => { const n = boxRef.current?.querySelector<HTMLElement>(`[data-add="${CSS.escape(id)}"] .pd2-ed`); if (!n) return; n.focus(); const r = document.createRange(); r.selectNodeContents(n); const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(r); });
+  useEffect(() => { if (dsel) setXsel(null); }, [dsel]);
+  useEffect(() => { setXsel(null); setAddFill(false); }, [cur.id]);
 
   // The guideline editor's keys: undo and redo, Esc and Enter round the layers, ⌫ to leave out, ⌘[ ⌘] to reorder,
   // ⇧⌘H to leave the slide out, the arrows to move the selected frame on the grid, ? for the list
@@ -355,6 +407,15 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       if (typing || (t.closest('.pd2-film') && e.key.startsWith('Arrow'))) return;
       if (e.key === '?') { setKeysOpen((o) => !o); return; }
       if (cmd && e.shiftKey && k === 'h' && skipKey) { e.preventDefault(); toggleSkip(skipKey); return; }
+      if (curAdd) {
+        if (e.key === 'Escape') { e.preventDefault(); setXsel(null); return; }
+        if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); removeAdd(curAdd.id); return; }
+        if (cmd && k === 'd') { e.preventDefault(); duplicateAdd(curAdd.id); return; }
+        if (cmd && (e.key === '[' || e.key === ']')) { e.preventDefault(); stackAdd(curAdd.id, adds.indexOf(curAdd) + (e.key === ']' ? 1 : -1)); return; }
+        if (e.key === 'Enter' && curAdd.kind === 'text') { e.preventDefault(); editAddText(curAdd.id); return; }
+        if (!cmd && e.key.startsWith('Arrow')) { e.preventDefault(); const n = nudged(curAdd.area, e.key, e.shiftKey); if (n) editAdd(curAdd.id, { area: n }); return; }
+      }
+      if (overrides && !cmd && !e.altKey && (k === 't' || k === 'f')) { e.preventDefault(); addNew(k === 't' ? 'text' : 'frame'); return; }
       if (cur.kind !== 'section' || !shown) return;
       if (cmd && k === 'g') {
         e.preventDefault();
@@ -439,14 +500,17 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const others = entries.filter((e) => !mine.includes(e));
   const dropEntry = (id: string) => { const e = entries.find((x) => x.id === id); if (e && ov.block) setBlockOv(e.drop(ov.block)); };
   const chEntry = (e: (typeof entries)[number]) => <li key={e.id}><span><i aria-hidden />{e.group !== 'Section' && e.group !== 'Text' ? <b>{e.group} · </b> : null}{e.label}</span><button type="button" className="pd2-reset" onClick={() => dropEntry(e.id)} aria-label={`Reset ${e.label.toLowerCase()} to the guidelines`} title="Back to the guidelines"><RotateCcw {...I} size={13} /></button></li>;
-  const layersEl = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: '4px 10px' }}><b className="pd2-lh" style={{ display: 'block', padding: '4px 0' }}>Layers</b>Title slides and dividers have no layers. Click their words to change them; their colours are in Design.</p> : <div className="pd3-layers"><LayersPanel block={shown} title={`Content · ${crumbs[0]?.label || 'Section'}`} sel={dsel} multi={multi} select={(s0, shift) => { if (shift && s0.el && textPart(s0.el) && dsel?.el && textPart(dsel.el)) { const base = multi.length ? multi : [dsel]; setMulti(base.some((x) => x.el === s0.el) ? base.filter((x) => x.el !== s0.el) : [...base, s0]); } else setMulti([]); setDsel(s0); setTab('design'); }}
-      slide={{ name: `Slide ${cur.page || ''}`.trim(), on: !dsel, select: () => { setDsel(null); setTab('design'); }, head: hasHeadFrame ? { el: HEAD, fields: (['eyebrow', 'heading', 'body'] as const).filter((f) => headFields[f]) } : undefined }}       hide={(at, hidden) => { if (!hidden) return; const it = shown.items?.[at.i]; hideSel(at.el && it ? { block: shown.id, item: at.i, el: `${it.id}.${at.el}` } : { block: shown.id, item: at.i }); }}       rename={() => setMsg('Layer names come from the guidelines. Rename them there.')}       move={(from, to) => { if (from.el !== undefined || to.el !== undefined || to.pos === 'inside') { setMsg('Moving things between frames changes the guidelines, so do it there.'); return; } const l = [...(shown.items || [])]; const [x] = l.splice(from.i, 1); const at = Math.max(0, Math.min(l.length, to.i - (from.i < to.i ? 1 : 0) + (to.pos === 'after' ? 1 : 0))); l.splice(at, 0, x); editBlock(shown.id, { items: l }); setDsel({ block: shown.id, item: at }); }} /></div>;
+  const layersEl = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: '4px 10px' }}><b className="pd2-lh" style={{ display: 'block', padding: '4px 0' }}>Layers</b>Click the words on title slides and dividers to change them; select the slide for its fill. Turn on Allow overrides to add text boxes and frames.</p> : <div className="pd3-layers"><LayersPanel block={shown} title={`Content · ${crumbs[0]?.label || 'Section'}`} sel={dsel} multi={multi} select={(s0, shift) => { if (shift && s0.el && textPart(s0.el) && dsel?.el && textPart(dsel.el)) { const base = multi.length ? multi : [dsel]; setMulti(base.some((x) => x.el === s0.el) ? base.filter((x) => x.el !== s0.el) : [...base, s0]); } else setMulti([]); setDsel(s0); setTab('design'); }}
+      slide={{ name: `Slide ${cur.page || ''}`.trim(), on: !dsel && !xsel, select: () => { setDsel(null); setXsel(null); setTab('design'); }, head: hasHeadFrame ? { el: HEAD, fields: (['eyebrow', 'heading', 'body'] as const).filter((f) => headFields[f]) } : undefined }}       hide={(at, hidden) => { if (!hidden) return; const it = shown.items?.[at.i]; hideSel(at.el && it ? { block: shown.id, item: at.i, el: `${it.id}.${at.el}` } : { block: shown.id, item: at.i }); }}       rename={() => setMsg('Layer names come from the guidelines. Rename them there.')}       move={(from, to) => { if (from.el !== undefined || to.el !== undefined || to.pos === 'inside') { setMsg('Moving things between frames changes the guidelines, so do it there.'); return; } const l = [...(shown.items || [])]; const [x] = l.splice(from.i, 1); const at = Math.max(0, Math.min(l.length, to.i - (from.i < to.i ? 1 : 0) + (to.pos === 'after' ? 1 : 0))); l.splice(at, 0, x); editBlock(shown.id, { items: l }); setDsel({ block: shown.id, item: at }); }}
+      reorder={(order) => editBlock(shown.id, { order })} /></div>;
   // ---------- A frame placed on the grid: its columns and rows, as numbers, with its size in pixels
   const gridPlace = (which: 'head' | 'body') => { const a = which === 'head' ? spec.headArea : spec.bodyArea; if (!a) return null;
-    const bx = areaBox(cfg, a), rows = cfg.grid.rows || 11, own = !!ov.place?.[which];
+    return areaSec(a, (n) => setPlace(which, n), ov.place?.[which] ? () => setPlace(which, undefined) : undefined); };
+  const areaSec = (a: Area, put0: (a: Area) => void, reset?: () => void) => {
+    const bx = areaBox(cfg, a), rows = cfg.grid.rows || 11, own = !!reset;
     const n2 = (v: number, max: number, set: (n: number) => void, label: string) => <input className="dp-in pd3-n2" type="number" min={1} max={max} value={v} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= max) set(n); }} aria-label={label} />;
-    const put = (c: [number, number], r: [number, number]) => setPlace(which, { c: [Math.min(c[0], c[1]), Math.max(c[0], c[1])], r: [Math.min(r[0], r[1]), Math.max(r[0], r[1])] });
-    return <DpSec title="Position on the grid" extra={own ? <button type="button" className="pd2-reset" onClick={() => setPlace(which, undefined)} aria-label="Back to where the layout puts it" title="Back to the layout’s place"><RotateCcw {...I} size={13} /></button> : undefined}>
+    const put = (c: [number, number], r: [number, number]) => put0({ c: [Math.min(c[0], c[1]), Math.max(c[0], c[1])], r: [Math.min(r[0], r[1]), Math.max(r[0], r[1])] });
+    return <DpSec title="Position on the grid" extra={own ? <button type="button" className="pd2-reset" onClick={reset} aria-label="Back to where the layout puts it" title="Back to the layout’s place"><RotateCcw {...I} size={13} /></button> : undefined}>
       <DpRow label="Columns"><span className="pd3-rng">{n2(a.c[0], cfg.grid.cols, (n) => put([n, a.c[1]], a.r), 'First column')}<i>to</i>{n2(a.c[1], cfg.grid.cols, (n) => put([a.c[0], n], a.r), 'Last column')}<i>of {cfg.grid.cols}</i></span></DpRow>
       <DpRow label="Rows"><span className="pd3-rng">{n2(a.r[0], rows, (n) => put(a.c, [n, a.r[1]]), 'First row')}<i>to</i>{n2(a.r[1], rows, (n) => put(a.c, [a.r[0], n]), 'Last row')}<i>of {rows}</i></span></DpRow>
       <p className="dp-tip" style={{ padding: 0 }}>W {Math.round(bx.width)} × H {Math.round(bx.height)} px. Drag its edges on the slide, or use the arrow keys (⇧ to resize). It snaps to the grid.</p>
@@ -474,56 +538,125 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     {dsel && (dsel.el || dsel.item !== undefined) && dsel.el !== HEAD && dsel.el !== 'items' && !dsel.el?.startsWith('grp:') ? <div className="pd3-leave"><button type="button" className="btn" onClick={() => hideSel()}><EyeOff {...I} />Leave out of the PDF <kbd>⌫</kbd></button></div> : null}
     {cfg.space && Object.keys(cfg.space).length ? <p className="pd2-note" style={{ padding: '0 12px 12px' }}>Spacing rules changed for the PDF are in Document. <button type="button" className="pd3-lnk" onClick={() => save({ ...cfg, space: {} })}>Use the guidelines’ spacing</button></p> : null}
   </div>;
+  // ---------- Something added to the slide, selected: a text box or a frame, with the regular controls
+  const palette = colours.map((c) => ({ name: c.name || c.hex, hex: c.hex }));
+  const putAddPic = (id: string, path: string) => { const a = adds.find((x) => x.id === id); editAdd(id, { look: { ...(a?.look || {}), fill: { type: 'image', media: { path, w: 0, h: 0, kind: 'photo' } } } }); };
+  const addPanel = !curAdd ? null : (() => { const a = curAdd, look = a.look || {}; const fill = look.fill;
+    const sw = !fill ? 'transparent' : fill.type === 'colour' ? fill.colour : fill.type === 'gradient' ? gradientCss({ ...fill, angle: 90 }) : allUrls[fill.media.path] ? `center / cover url("${allUrls[fill.media.path]}")` : '#ddd';
+    return <aside className="dp" aria-label="Design panel">
+      <DpHead title={a.kind === 'text' ? 'Text' : 'Frame'} sub={`${addName(a)} · added in this PDF`} />
+      {areaSec(a.area, (n) => editAdd(a.id, { area: n }))}
+      {a.kind === 'text' ? <>
+        <DpSec title="Text">
+          <textarea className="dp-in pd3-ta" rows={3} value={a.text || ''} placeholder="Your text" onChange={(e) => editAdd(a.id, { text: e.target.value || undefined })} aria-label="Text" />
+          <DpRow label="Style"><select className="dp-in" value={a.style || 'body'} onChange={(e) => editAdd(a.id, { style: e.target.value as StyleId })} aria-label="Type style">{STYLE_IDS.map((id) => <option key={id} value={id}>{styles[id].name} · {styles[id].size}px</option>)}</select></DpRow>
+          <DpRow label="Across"><DpSeg value={a.align || 'left'} set={(v) => editAdd(a.id, { align: v === 'left' ? undefined : v })} label="Align across" opts={[['left', 'Left', AlignLeft], ['centre', 'Centre', AlignCenter], ['right', 'Right', AlignEndVertical]]} /></DpRow>
+          <DpRow label="Down"><DpSeg value={a.valign || 'start'} set={(v) => editAdd(a.id, { valign: v === 'start' ? undefined : v })} label="Align down" opts={[['start', 'Top', AlignStartHorizontal], ['center', 'Middle', AlignCenterHorizontal], ['end', 'Bottom', AlignEndHorizontal]]} /></DpRow>
+          <Row label="Colour" over={!!a.colour} onReset={() => editAdd(a.id, { colour: undefined })} from="the slide’s"><Swatches value={a.colour || L.ink} colours={colours} set={(h) => editAdd(a.id, { colour: h })} label="Text colour" /></Row>
+        </DpSec>
+      </> : <>
+        <section className="dp-sec tx" aria-label="Fill">
+          <p className="dp-h">Fill</p>
+          <button type="button" className={'fp-swbtn' + (addFill ? ' on' : '')} onClick={() => setAddFill(!addFill)} aria-expanded={addFill}>
+            <span className="tx-sw" style={{ background: sw }} />
+            <span className="fp-swl">{!fill ? 'Empty · choose a picture' : fill.type === 'colour' ? fill.colour.replace('#', '').toUpperCase() : fill.type === 'gradient' ? 'Linear gradient' : 'Picture'}</span>
+            <span className="fp-swa">{look.fillAlpha ?? 100}%</span>
+          </button>
+          {addFill ? <FillPicker look={look} set={(patch) => editAdd(a.id, { look: { ...(latest.current.slides[cur.id]?.adds?.find((x) => x.id === a.id)?.look || {}), ...patch } })} palette={palette} pageColours={[]} kinds={['colour', 'gradient', 'image']} title="Frame fill"
+            upload={() => addFileIn.current?.click()} onClose={() => setAddFill(false)} /> : null}
+          <input ref={addFileIn} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const p = await upload(f); if (p) putAddPic(a.id, p); }} />
+          {!fill || fill.type === 'image' || addFill ? <Pics label="Brand pictures" none={false} value={fill?.type === 'image' ? fill.media.path : undefined} pics={withCurrent(fill?.type === 'image' ? fill.media.path : undefined)} set={(p) => p && putAddPic(a.id, p)} onUpload={async (f) => { const p = await upload(f); if (p) putAddPic(a.id, p); }} /> : null}
+        </section>
+        <DpSec title="Appearance">
+          <Num label="Corner radius" value={look.radius || 0} min={0} max={400} step={4} unit="px" set={(n) => editAdd(a.id, { look: { ...look, radius: n || undefined } })} />
+          <Num label="Opacity" value={look.opacity ?? 100} min={0} max={100} step={5} unit="%" set={(n) => editAdd(a.id, { look: { ...look, opacity: n >= 100 ? undefined : n } })} />
+        </DpSec>
+      </>}
+      <div className="pd2-foot">
+        <button type="button" className="btn" onClick={() => duplicateAdd(a.id)}><Copy {...I} />Duplicate</button>
+        <button type="button" className="btn" onClick={() => removeAdd(a.id)}><Trash2 {...I} />Delete</button>
+      </div>
+    </aside>; })();
+  // The added things in the layers, top of the stack first: click to select, drag to restack, the eye to hide
+  const addLayers = !adds.length ? null : <section className="ly pd3-addly" aria-label="Added in this PDF">
+    <p className="ly-h">Added in this PDF</p>
+    <div className="ly-list" role="tree">{[...adds].reverse().map((a) => <div key={a.id} role="treeitem" aria-selected={xsel === a.id}
+      className={'ly-row' + (xsel === a.id ? ' on' : '') + (a.hidden ? ' off' : '')} style={{ paddingLeft: 6 }} draggable
+      onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDragAdd(a.id); }} onDragEnd={() => setDragAdd(null)}
+      onDragOver={(e) => { if (dragAdd && dragAdd !== a.id) e.preventDefault(); }}
+      onDrop={(e) => { e.preventDefault(); if (dragAdd && dragAdd !== a.id) stackAdd(dragAdd, adds.findIndex((x) => x.id === a.id)); setDragAdd(null); }}
+      onClick={() => { setMulti([]); setDsel(null); setXsel(a.id); setTab('design'); }}>
+      <span className="ly-tw" /><span className="ly-ic">{a.kind === 'text' ? <TypeIc {...I} size={14} /> : a.look?.fill?.type === 'image' || a.name === 'Picture frame' ? <ImagePlus {...I} size={14} /> : <FrameIc {...I} size={14} />}</span>
+      <span className="ly-n" title={`${addName(a)} · drag to restack`}>{addName(a)}</span>
+      <button type="button" className={'ly-eye' + (a.hidden ? ' on' : '')} onClick={(e) => { e.stopPropagation(); editAdd(a.id, { hidden: a.hidden ? undefined : true }); }} aria-label={a.hidden ? `Show ${addName(a)}` : `Hide ${addName(a)}`}>{a.hidden ? <EyeOff {...I} size={14} /> : <Eye {...I} size={14} />}</button>
+    </div>)}</div>
+  </section>;
+  // ---------- The slide itself, selected: a frame in its own right, with a fill (colour, gradient or picture)
+  const slideFill: FrameLook = L.image ? { fill: { type: 'image', media: { path: L.image, w: 0, h: 0, kind: 'photo' } }, fit: L.fit === 'contain' ? 'fit' : undefined }
+    : L.gradient ? { fill: { type: 'gradient', ...L.gradient } } : { fill: { type: 'colour', colour: L.bg } };
+  const setSlideFill = (patch: Partial<FrameLook>) => {
+    const f = patch.fill;
+    if (patch.fit !== undefined || ('fit' in patch && !f)) setOv({ fit: patch.fit === 'fit' ? 'contain' : 'cover' });
+    if (!f) return;
+    const off = { ...(L.image ? { image: '' } : {}), ...(L.gradient ? { gradient: null } : {}) };
+    if (f.type === 'colour') setOv({ ...off, bg: f.colour, ...(has('ink') ? {} : { ink: inkOn(f.colour) }) });
+    if (f.type === 'gradient') setOv({ ...(L.image ? { image: '' } : {}), gradient: { angle: f.angle, stops: f.stops }, ...(has('ink') ? {} : { ink: inkOn(f.stops[0]?.colour || L.bg) }) });
+  };
+  const fillName = L.image ? 'Picture' : L.gradient ? 'Linear gradient' : L.bg.replace('#', '').toUpperCase();
+  const fillSw = L.gradient && !L.image ? gradientCss({ ...L.gradient, angle: 90 }) : L.image && allUrls[L.image] ? `center / cover url("${allUrls[L.image]}")` : L.bg;
   const slideTab = <>
-    <DpHead title="Slide" sub={`${cur.kind === 'title' ? 'Title slide' : cur.kind === 'divider' ? `Chapter ${cur.n} divider` : cur.label}${cur.page ? ` · page ${cur.page}` : ' · left out'}`} />
-    <section className="pd2-sec" aria-label="This slide">
-      {cur.kind === 'section' ? <p className="pd2-note">{spec.bodyArea ? 'The header and content are frames on the grid. Select one to move or resize it, on the slide or here; it snaps to the columns and rows.' : 'Select anything on the slide to format it.'}</p>
-        : <p className="pd2-note">{cur.kind === 'title' ? 'These words are only in the PDF. Click them on the slide to change them.' : 'Click the chapter name or introduction on the slide to change them for the PDF only.'}</p>}
+    <DpHead title={cur.kind === 'title' ? 'Title slide' : cur.kind === 'divider' ? 'Divider' : 'Slide'} sub={`Frame · ${SLIDE_W} × ${SLIDE_H}${cur.page ? ` · page ${cur.page}` : ' · left out'}`} />
+    <DpSec title="Slide">
+      {cur.kind === 'section' ? <p className="pd2-note">{spec.bodyArea ? 'The header and content are frames on the grid. Select one to move or resize it; it snaps to the columns and rows.' : 'Select anything on the slide to format it.'}</p>
+        : <p className="pd2-note">{cur.kind === 'title' ? 'These words are only in the PDF. Click them on the slide to change them.' : 'Click the chapter name or introduction on the slide to change them for the PDF only.'} Turn on Allow overrides to add your own text and frames.</p>}
       {cur.kind === 'divider' && cfg.dividers?.[cur.chapter] && (cfg.dividers[cur.chapter].title || cfg.dividers[cur.chapter].intro) ? <button type="button" className="btn" onClick={() => { const d = { ...(cfg.dividers || {}) }; delete d[cur.chapter]; save({ ...cfg, dividers: d }); }}>Use the chapter’s own words</button> : null}
       {skipKey ? <label className="pd2-check"><input type="checkbox" checked={!skip.has(skipKey)} onChange={() => toggleSkip(skipKey)} />{cur.kind === 'divider' ? 'Include this chapter in the PDF' : 'Include this slide in the PDF'}</label> : null}
-    </section>
-    {cur.kind === 'section' && shown ? <section className="pd2-sec" aria-label="Frames on this slide">
-      <p className="pd2-h">Frames{ov.place || ov.headLayout ? <button type="button" className="pd2-reset" onClick={() => clear('place', 'headLayout')} aria-label="Put the frames back where the layout puts them" title="Back to the layout’s places"><RotateCcw {...I} size={13} /></button> : null}</p>
+    </DpSec>
+    {cur.kind === 'section' && shown ? <DpSec title="Frames" extra={ov.place || ov.headLayout ? <button type="button" className="tx-ic" onClick={() => clear('place', 'headLayout')} aria-label="Put the frames back where the layout puts them" data-tip="Back to the layout"><RotateCcw {...I} size={13} /></button> : undefined}>
       <div className="pd3-frames">
         {hasHeadFrame ? <button type="button" onClick={() => setDsel({ block: shown.id, el: HEAD })}><Rows3 {...I} /><span>Header</span><i>{spec.headArea ? areaName(spec.headArea) : ''}</i></button> : null}
         <button type="button" onClick={() => setDsel({ block: shown.id })}><Grid3x3 {...I} /><span>Content</span><i>{spec.bodyArea ? areaName(spec.bodyArea) : ''}</i></button>
       </div>
-    </section> : null}
-    <section className="pd2-sec" aria-label="Position">
-      <p className="pd2-h">Position</p>
+    </DpSec> : null}
+    <DpSec title="Layout">
       <Row label="Align" over={has('align')} onReset={() => clear('align')}>{alignSeg(L.align, (v) => setOv({ align: v }))}</Row>
       {cur.kind !== 'section' ? <>
         <Row label="Words sit" over={has('valign')} onReset={() => clear('valign')}>{vSeg(L.valign, (v) => setOv({ valign: v }))}</Row>
         <Row label="Headline" over={has('head')} onReset={() => clear('head')}><SpanPick value={spec.head} cols={cfg.grid.cols} set={(v) => setOv({ head: v })} label="Headline columns" /></Row>
         <Row label="Text" over={has('body')} onReset={() => clear('body')}><SpanPick value={spec.body} cols={cfg.grid.cols} set={(v) => setOv({ body: v })} label="Text columns" /></Row>
-        <p className="pd2-note">Columns count across the grid, 1 to {cfg.grid.cols}. Headline and text sit side by side when their columns don’t meet.</p>
       </> : !spec.bodyArea ? <>
         <Row label="Header" over={has('head')} onReset={() => clear('head')}><SpanPick value={spec.head} cols={cfg.grid.cols} set={(v) => setOv({ head: v })} label="Header columns" /></Row>
         <Row label="Body" over={has('body')} onReset={() => clear('body')}><SpanPick value={spec.body} cols={cfg.grid.cols} set={(v) => setOv({ body: v })} label="Body columns" /></Row>
       </> : null}
-    </section>
-    {spec.canBleed ? <section className="pd2-sec" aria-label="Picture">
-      <p className="pd2-h">Picture</p>
+      <Row label="Logo" over={has('logo')} onReset={() => clear('logo')}><select className="pd2-in" value={L.logo} onChange={(e) => setOv({ logo: e.target.value as LogoPlace })} aria-label="Logo position">{logoOpts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Row>
+    </DpSec>
+    {spec.canBleed ? <DpSec title="Picture">
       <Row label="Bleed" over={has('bleed')} onReset={() => clear('bleed')}><label className="pd2-check"><input type="checkbox" checked={spec.bleed} onChange={(e) => setOv({ bleed: e.target.checked })} />{shown?.kind === 'split' ? 'Run its half off the edges' : 'Fill the slide'}</label></Row>
       {spec.bleed ? <>
         {imgs.length > 1 ? <Pics label="Which picture" none={false} value={feature?.path} pics={imgs.filter((m) => allUrls[m.path]).map((m) => ({ path: m.path, url: allUrls[m.path] }))} set={(p) => setOv({ pick: imgs.findIndex((m) => m.path === p) || undefined })} /> : null}
         <Row label="Fit" over={has('mediaFit')} onReset={() => clear('mediaFit')}>{fitSeg(spec.mediaFit || (feature?.kind === 'graphic' ? 'contain' : 'cover'), (v) => setOv({ mediaFit: v }))}</Row>
-        {feature && allUrls[feature.path] ? <><Row label="Focal point" over={has('mediaFocus')} onReset={() => clear('mediaFocus')}><span className="pd2-note">{spec.mediaFocus[0]}% · {spec.mediaFocus[1]}%</span></Row>
-          <Focus url={allUrls[feature.path]} value={spec.mediaFocus} set={(v) => setOv({ mediaFocus: v })} /></> : null}
+        {feature && allUrls[feature.path] ? <Focus url={allUrls[feature.path]} value={spec.mediaFocus} set={(v) => setOv({ mediaFocus: v })} /> : null}
       </> : null}
-    </section> : null}
-    <section className="pd2-sec" aria-label="Colour and background">
-      <p className="pd2-h">Colour and background</p>
-      <Row label="Background" over={has('bg')} onReset={() => clear('bg')}><Swatches value={L.bg} colours={colours} set={(h) => setOv({ bg: h })} label="Background colour" /></Row>
-      <Row label="Text" over={has('ink')} onReset={() => clear('ink')}><Swatches value={L.ink} colours={colours} set={(h) => setOv({ ink: h })} label="Text colour" /></Row>
-      <Row label="Picture" over={has('image')} onReset={() => clear('image')}><span className="pd2-note">{L.image ? 'Behind the slide' : 'None'}</span></Row>
-      <Pics label="Background picture" value={L.image} pics={withCurrent(L.image)} set={(p) => setOv({ image: p })} onUpload={async (f) => { const p = await upload(f); if (p) setOv({ image: p }); }} />
+    </DpSec> : null}
+    <section className="dp-sec tx" aria-label="Fill">
+      <p className="dp-h">Fill{has('bg', 'image', 'gradient', 'fit', 'dim', 'focus') ? <span className="dp-h-x"><button type="button" className="tx-ic" onClick={() => clear('bg', 'image', 'gradient', 'fit', 'dim', 'focus')} aria-label="Back to the document’s fill" data-tip="Back to the document’s"><RotateCcw {...I} size={13} /></button></span> : null}</p>
+      <button type="button" className={'fp-swbtn' + (fillOpen ? ' on' : '')} onClick={() => setFillOpen(!fillOpen)} aria-expanded={fillOpen}>
+        <span className="tx-sw" style={{ background: fillSw }} />
+        <span className="fp-swl">{fillName}</span>
+        <span className="fp-swa">100%</span>
+      </button>
+      {fillOpen ? <FillPicker look={slideFill} set={(patch) => setSlideFill(patch)} palette={palette} pageColours={[]} kinds={['colour', 'gradient', 'image']} title="Slide fill"
+        upload={() => fileIn.current?.click()} onClose={() => setFillOpen(false)} /> : null}
+      <input ref={fileIn} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const p = await upload(f); if (p) setOv({ image: p, ...(L.gradient ? { gradient: null } : {}), ...(has('ink') ? {} : { ink: '#ffffff' }) }); }} />
+      {L.image || fillOpen ? <Pics label="Brand pictures" value={L.image || undefined} pics={withCurrent(L.image)} set={(p) => setOv(p ? { image: p, ...(has('ink') ? {} : { ink: '#ffffff' }) } : { image: '' })} onUpload={async (f) => { const p = await upload(f); if (p) setOv({ image: p }); }} /> : null}
       {L.image ? <>
-        <Row label="Fit" over={has('fit')} onReset={() => clear('fit')}>{fitSeg(L.fit, (v) => setOv({ fit: v }))}</Row>
         <Row label="Tint" over={has('dim')} onReset={() => clear('dim')}><input className="pd2-range" type="range" min={0} max={90} step={5} value={L.dim} onChange={(e) => setOv({ dim: Number(e.target.value) })} aria-label="Background colour over the picture, in percent" /></Row>
-        {allUrls[L.image] ? <><Row label="Focal point" over={has('focus')} onReset={() => clear('focus')}><span className="pd2-note">{L.focus[0]}% · {L.focus[1]}%</span></Row><Focus url={allUrls[L.image]} value={L.focus} set={(v) => setOv({ focus: v })} /></> : null}
+        {allUrls[L.image] ? <Focus url={allUrls[L.image]} value={L.focus} set={(v) => setOv({ focus: v })} /> : null}
       </> : null}
     </section>
+    <DpSec title="Text colour">
+      <Row label="Colour" over={has('ink')} onReset={() => clear('ink')}><Swatches value={L.ink} colours={colours} set={(h) => setOv({ ink: h })} label="Text colour" /></Row>
+    </DpSec>
     <div className="pd2-foot">
       <button type="button" className="btn" disabled={!Object.keys(ov).length} onClick={() => { const slides = { ...cfg.slides }; delete slides[cur.id]; save({ ...cfg, slides }); }}><RotateCcw {...I} />Reset this slide</button>
       <button type="button" className="btn" onClick={() => setTab('doc')}>Page furniture and {kindName} defaults</button>
@@ -626,7 +759,12 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
 
   const linkChip = rects.sel && dsel?.el && (elKind === 'text' || elKind === 'image') ? <a className="pd3-chip" href={guideHref(shown?.id)} style={{ left: rects.sel.x, top: Math.max(0, rects.sel.y - 26) }} title="The words and pictures are the guidelines’ own. Change them there and the PDF follows.">
     <Link2 {...I} size={12} />Linked to Guidelines<span>· Edit in Guidelines</span></a> : null;
-  const overlay = (z: number) => { if (cur.kind !== 'section') return null;
+  const addBox = curAdd ? areaBox(cfg, curAdd.area) : null;
+  const addPlace = (z: number) => !curAdd || !addBox ? null : <div className="pd3-place pd3-place-add" style={{ left: addBox.left * z, top: addBox.top * z, width: addBox.width * z, height: addBox.height * z }}>
+    <span className="pd3-place-tag" onPointerDown={(e) => dragArea(e, curAdd.area, (n) => editAdd(curAdd.id, { area: n }), 'move', z)} title="Drag to move it on the grid">{addName(curAdd)} · {areaName(curAdd.area)}</span>
+    {(['l', 'r', 't', 'b'] as const).map((m) => <span key={m} className={'pd3-edge ' + m} onPointerDown={(e) => dragArea(e, curAdd.area, (n) => editAdd(curAdd.id, { area: n }), m, z)} title="Drag to resize; it snaps to the grid" />)}
+  </div>;
+  const overlay = (z: number) => { if (cur.kind !== 'section') return curAdd ? <div className="pd3-ov">{addPlace(z)}</div> : null;
     const which = placeOf(dsel), a = which === 'head' ? spec.headArea : which === 'body' ? spec.bodyArea : undefined, bx = a ? areaBox(cfg, a) : null;
     return <div className="pd3-ov" aria-hidden={!linkChip}>
     {rects.marks.map((r, i) => <span key={i} className="pd3-mark" style={{ left: r.x + r.w - 5, top: r.y - 5 }} title="Changed in this PDF" />)}
@@ -638,9 +776,10 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       <span className="pd3-move" onPointerDown={(e) => startDrag(e, which, 'move', z)} />
       {(['l', 'r', 't', 'b'] as const).map((m) => <span key={m} className={'pd3-edge ' + m} onPointerDown={(e) => startDrag(e, which, m, z)} title="Drag to resize; it snaps to the grid" />)}
     </div> : null}
+    {addPlace(z)}
     {linkChip}
   </div>; };
-  const keysList: [string, string][] = [['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['Esc', 'Select the frame around'], ['Enter', 'Select inside'], ['← → ↑ ↓', 'Move the header or content frame on the grid'], ['⇧ + arrows', 'Resize it a column or row'], ['⇧ click', 'Add a text to the selection'], ['⌘G  ⇧⌘G', 'Group the selected texts in an auto layout, or ungroup'], ['⌫', 'Leave the selection out of the PDF'], ['⌘[  ⌘]', 'Move a frame earlier or later'], ['⇧⌘H', 'Leave this slide out'], ['?', 'These shortcuts']];
+  const keysList: [string, string][] = [['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['T  F', 'Add a text box or frame (with Allow overrides on)'], ['⌘D', 'Duplicate what you added'], ['Esc', 'Select the frame around'], ['Enter', 'Select inside'], ['← → ↑ ↓', 'Move the header or content frame on the grid'], ['⇧ + arrows', 'Resize it a column or row'], ['⇧ click', 'Add a text to the selection'], ['⌘G  ⇧⌘G', 'Group the selected texts in an auto layout, or ungroup'], ['⌫', 'Leave the selection out of the PDF'], ['⌘[  ⌘]', 'Move a frame earlier or later'], ['⇧⌘H', 'Leave this slide out'], ['?', 'These shortcuts']];
 
   return <div className="pd2-root">
     <style dangerouslySetInnerHTML={{ __html: fontCss + '\n' + typeCss + '\n' + guideCss }} />
@@ -650,6 +789,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         <span className="pd2-status" role="status">{msg}</span>
       </div>
       <button type="button" className="pd2-tog" aria-pressed={show.grid} onClick={() => toggle('grid')}><Grid3x3 {...I} />Grid</button>
+      <button type="button" className="pd2-tog" aria-pressed={overrides} onClick={() => setOverrides((o) => !o)} title="Add your own text boxes and frames to slides, in the PDF only"><SquarePlus {...I} />Allow overrides</button>
       <button type="button" className="pd2-tog" onClick={() => step('undo')} disabled={!past.current.length} aria-label="Undo" title="Undo ⌘Z"><Undo2 {...I} /></button>
       <button type="button" className="pd2-tog" onClick={() => step('redo')} disabled={!future.current.length} aria-label="Redo" title="Redo ⇧⌘Z"><Redo2 {...I} /></button>
       <button type="button" className="pd2-tog" aria-pressed={keysOpen} onClick={() => setKeysOpen((o) => !o)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts ?"><Keyboard {...I} /></button>
@@ -671,12 +811,19 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
           </div>
         </div>; })}
       </nav>
-      <div className="pd2-lyr">{layersEl}</div>
+      <div className="pd2-lyr">{addLayers}{layersEl}</div>
       </div>
       <main className="pd2-stage" aria-label="Selected slide">
-        <Fit>{(w) => <div ref={boxRef} className={'pd3-stage' + (cur.kind === 'section' ? ' picking' : '')} onMouseDownCapture={onDown} onMouseMove={onMove} onMouseLeave={() => { hoverNode.current = null; setRects((p) => ({ ...p, hover: null })); }}>
-          <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, grid: show.grid }} overlay={overlay(w / SLIDE_W)}><Slide s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} /></SlideBox>
+        <Fit>{(w) => <div ref={boxRef} className={'pd3-stage' + (cur.kind === 'section' ? ' picking' : '')} onMouseDownCapture={onDown} onDoubleClick={(e) => { const n = (e.target as HTMLElement).closest<HTMLElement>('[data-add]'); const a = n && adds.find((x) => x.id === n.dataset.add); if (a?.kind === 'text') editAddText(a.id); else if (a) setAddFill(true); }} onMouseMove={onMove} onMouseLeave={() => { hoverNode.current = null; setRects((p) => ({ ...p, hover: null })); }}>
+          <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, grid: show.grid }} overlay={overlay(w / SLIDE_W)}><Slide s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} onAddText={(id, v) => editAdd(id, { text: v || undefined })} /></SlideBox>
         </div>}</Fit>
+        {overrides ? <div className="ab pd3-ab" role="toolbar" aria-label="Add to this slide" onMouseDown={(e) => e.preventDefault()}>
+          <button type="button" className={'ab-btn' + (!xsel ? ' on' : '')} onClick={() => setXsel(null)} aria-label="Select" data-tip="Select"><MousePointer2 {...I} /></button>
+          <span className="ab-sep" />
+          <button type="button" className="ab-btn" onClick={() => addNew('text')} aria-label="Add a text box" data-tip="Text box · T"><TypeIc {...I} /></button>
+          <button type="button" className="ab-btn" onClick={() => addNew('frame')} aria-label="Add a frame" data-tip="Frame · F"><FrameIc {...I} /></button>
+          <button type="button" className="ab-btn" onClick={() => addNew('image')} aria-label="Add a picture frame" data-tip="Picture frame"><ImagePlus {...I} /></button>
+        </div> : null}
         <p className="pd2-cap">
           <span>{cur.kind === 'title' ? 'Title slide' : cur.kind === 'divider' ? `Chapter ${cur.n} divider` : `${curCh?.title} · ${cur.label}`}{cur.page ? ` · page ${cur.page}` : ' · left out'}</span>
           {cur.kind === 'section' ? <span>· Click the header, content, a frame, text or picture to format it. Esc selects the frame around; press ? for shortcuts.</span> : null}
@@ -688,7 +835,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
           <button type="button" role="tab" id="pd2-tab-design" aria-selected={tab === 'design'} aria-controls="pd2-panel" onClick={() => setTab('design')}>Design</button>
           <button type="button" role="tab" id="pd2-tab-doc" aria-selected={tab === 'doc'} aria-controls="pd2-panel" onClick={() => setTab('doc')}>Document</button>
         </div>
-        <div id="pd2-panel" role="tabpanel" aria-labelledby={`pd2-tab-${tab}`}>{tab === 'doc' ? docTab : cur.kind === 'section' && dsel ? designTab : slideTab}</div>
+        <div id="pd2-panel" role="tabpanel" aria-labelledby={`pd2-tab-${tab}`}>{tab === 'doc' ? docTab : curAdd ? addPanel : cur.kind === 'section' && dsel ? designTab : slideTab}</div>
       </aside>
     </div>
     {printing ? <div className="pd2-print" aria-hidden>{included.map((s) => <div key={s.id} className="pd2-page"><div className="pd2-page-in"><Slide s={s} ctx={ctx} /></div></div>)}</div> : null}
@@ -698,6 +845,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
 /** The header frame's selection: an auto layout of the section's label, headline and introduction, PDF only */
 const HEAD = 'pd:head';
 /** A grid area, as people read it */
+const addName = (a: SlideAdd) => a.name || (a.kind === 'text' ? (a.text ? a.text.replace(/\s+/g, ' ').slice(0, 28) : 'Text box') : a.look?.fill?.type === 'image' ? 'Picture frame' : 'Frame');
 const areaName = (a: Area) => `cols ${a.c[0]}–${a.c[1]} · rows ${a.r[0]}–${a.r[1]}`;
 const inkOnHex = (bg: string) => (bg === '#ffffff' ? '#111111' : '#ffffff');
 

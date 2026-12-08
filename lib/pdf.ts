@@ -41,7 +41,10 @@ export type Look = {
   bg: string; ink: string; align: Align; valign: VAlign; logo: LogoPlace; header: boolean; pageNumber: boolean;
   /** A background picture (a stored path); '' means none */ image?: string; fit: Fit; /** Focal point, % across and down */ focus: [number, number];
   /** How much of the background colour lies over the picture, 0–90 % */ dim: number;
+  /** A gradient fill instead of the flat colour; null clears the document's */ gradient?: Gradient | null;
 };
+export type Gradient = { angle: number; stops: { colour: string; pos: number }[] };
+export const gradientCss = (g: Gradient) => `linear-gradient(${g.angle}deg, ${g.stops.map((x) => `${x.colour} ${x.pos}%`).join(', ')})`;
 
 // ---------- Formatting changes to a section, kept in the PDF only
 /** A change to an element inside a frame (a frame in a frame, an icon, a button, a spacer) */
@@ -69,8 +72,16 @@ export type Pos = 'start' | 'center' | 'end';
 /** The section's header (label, headline, introduction) as an auto layout frame: the gap between its texts, and where
  *  they sit in the frame's area across and down */
 export type HeadLayout = { gap?: number; x?: Pos; y?: Pos };
+/** Something added to one slide in the PDF only: a text box or a frame (filled with a colour, a gradient or a picture),
+ *  placed on the grid. Listed bottom to top, as they stack. */
+export type SlideAdd = {
+  id: string; kind: 'text' | 'frame'; area: Area; name?: string; hidden?: boolean;
+  /** Text */ text?: string; style?: StyleId; colour?: string; align?: 'left' | 'centre' | 'right'; valign?: Pos;
+  /** Frame */ look?: FrameLook;
+};
 /** One slide's own settings, over its kind's */
 export type SlideOverrides = Partial<Look> & {
+  /** Text boxes and frames added to this slide */ adds?: SlideAdd[];
   /** Where the header frame and the content frame sit on the grid, over the defaults for the kind of section */ place?: { head?: Area; body?: Area };
   /** The header frame's auto layout */ headLayout?: HeadLayout;
   /** Grid columns for the section's header (above the hang line) and its body (from the hang line) */ head?: Span; body?: Span;
@@ -102,6 +113,8 @@ export type PdfSettings = {
   /** The logo files to use (kit paths): on light backgrounds and on dark ones. Unset is automatic. */
   logo: { main?: string; light?: string };
   title: Look & { heading?: string; sub?: string; meta?: string };
+  /** 2 once the title slide follows the default of the main logo, centred, on the main colour */
+  cover?: 2;
   divider: Look & { number: boolean; intro: boolean };
   section: Look;
   /** Each slide's own settings, by slide id ('title', 'd:<chapter>', 's:<block>') */
@@ -158,7 +171,11 @@ export function readPdf(content: unknown, colours: { hex: string }[] = []): PdfS
       focus: Array.isArray(rest.focus) ? rest.focus : d.focus, dim: num(rest.dim, d.dim, 0, 90) };
   };
   const cover: Look = { bg: brand, ink: inkOn(brand), align: 'left', valign: 'bottom', logo: 'top-left', header: false, pageNumber: false, fit: 'cover', focus: [50, 50], dim: 0 };
-  const t = saved.title as (PdfSettings['title'] & Old) | undefined, d = saved.divider as (PdfSettings['divider'] & Old) | undefined;
+  // Every brand's title slide starts as its main logo, centred, on its main colour. Older saves that still carry the
+  // old starting point (the logo top left, on the brand colour, no picture) move to it once.
+  let t = saved.title as (PdfSettings['title'] & Old) | undefined;
+  if (saved.cover !== 2 && t && (t.logo === undefined || t.logo === 'top-left') && (t.bg === undefined || t.bg === brand) && !t.image) t = { ...t, logo: 'centre' };
+  const d = saved.divider as (PdfSettings['divider'] & Old) | undefined;
   const m = saved.margins || ({} as Partial<PdfSettings['margins']>);
   const slides = Object.fromEntries(Object.entries(saved.slides || {}).map(([k, v]) => [k, upgradeSlide(v)]));
   // A deck that has never been saved starts on the new grid; a saved one keeps its own until the studio changes it
@@ -171,7 +188,8 @@ export function readPdf(content: unknown, colours: { hex: string }[] = []): PdfS
     hang: { content: num(saved.hang?.content, D.hang.content, 0, SLIDE_H), divider: num(saved.hang?.divider, D.hang.divider, 0, SLIDE_H) },
     headerGap: num(saved.headerGap, D.headerGap, 0, 400), scale: num(saved.scale, D.scale, 0.8, 3),
     styles: saved.styles || {}, space: saved.space || {}, logo: saved.logo || {},
-    title: { ...look(cover, t, placeTo), heading: t?.heading, sub: t?.sub, meta: t?.meta },
+    cover: 2,
+    title: { ...look({ ...cover, logo: 'centre' }, t, placeTo), heading: t?.heading, sub: t?.sub, meta: t?.meta },
     divider: { ...look({ ...cover, valign: 'hang', logo: 'none' }, d, placeTo), number: d?.number ?? true, intro: d?.intro ?? true },
     section: look({ bg: '#ffffff', ink: '#111111', align: 'left', valign: 'hang', logo: 'none', header: true, pageNumber: true, fit: 'cover', focus: [50, 50], dim: 0 }, saved.section, (p) => (p === 'centre' ? 'centre' : p === 'top' ? 'hang' : undefined)),
     slides, dividers: saved.dividers || {}, skip: saved.skip || []
@@ -181,7 +199,8 @@ export function readPdf(content: unknown, colours: { hex: string }[] = []): PdfS
 /** Every stored picture the settings use (title and slide backgrounds), so the page can sign them */
 export function pdfPaths(content: unknown): string[] {
   const p = (content as { pdf?: Partial<PdfSettings> } | null)?.pdf; if (!p) return [];
-  return [p.title?.image, p.divider?.image, p.section?.image, ...Object.values(p.slides || {}).map((s) => s?.image)].filter((x): x is string => !!x);
+  const addPics = Object.values(p.slides || {}).flatMap((s) => (s?.adds || []).map((a) => (a.look?.fill?.type === 'image' ? a.look.fill.media.path : undefined)));
+  return [p.title?.image, p.divider?.image, p.section?.image, ...Object.values(p.slides || {}).map((s) => s?.image), ...addPics].filter((x): x is string => !!x);
 }
 
 /** The type styles: the guide's styles at slide sizes, with the studio's changes */
@@ -427,7 +446,7 @@ export const clampSpan = ([a, b]: Span, cols: number): Span => { const s = Math.
 const scale12 = ([a, b]: Span, cols: number): Span => { const s = Math.max(1, Math.min(cols, Math.round(((a - 1) * cols) / 12) + 1)); return [s, Math.max(s, Math.min(cols, Math.round((b * cols) / 12)))]; };
 
 export type SlideRef = { kind: 'title' } | { kind: 'divider'; chapter: string; n: number } | { kind: 'section'; chapter: string; block: string };
-const LOOK_KEYS: (keyof Look)[] = ['bg', 'ink', 'align', 'valign', 'logo', 'header', 'pageNumber', 'image', 'fit', 'focus', 'dim'];
+const LOOK_KEYS: (keyof Look)[] = ['bg', 'ink', 'align', 'valign', 'logo', 'header', 'pageNumber', 'image', 'fit', 'focus', 'dim', 'gradient'];
 /** A slide, worked out: its look (kind, then section, then its own changes), the header and body columns, the hang
  *  line, and whether the section's picture bleeds */
 /** How a section sits on a slide on the new grid, as the layout library's PDF pages show it:
