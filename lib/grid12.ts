@@ -5,10 +5,12 @@ import type { Block, BlockItem, BlockMedia, ItemEl, SectionLayout, TextStyle } f
 // only a starting arrangement: applying one moves the section's words and pictures into its places, and after that
 // anything can be moved. Sections not on the grid (every section made before it) are left exactly as they are.
 
-/** The grid's margin and gutter, in pixels of the layout library's 1440 frame (they scale with the section) */
+/** The grid's margin (the page's space either side of its fixed width) and the gutter between columns and rows, in px.
+ *  The 12 columns stretch to the page's fixed width; a row is as tall as a column is wide. */
 export type GridSpec = { margin: number; gutter: number };
-/** The layout library's web grid: 96px margins, 10px gutters, 12 columns */
-export const GRID_DEFAULT: GridSpec = { margin: 96, gutter: 10 };
+export const GRID_DEFAULT: GridSpec = { margin: 48, gutter: 10 };
+/** The layout library's web grid in Figma: a 1440 frame, 96px margins, 10px gutters, 12 columns */
+export const FIGMA_GRID = { frame: 1440, margin: 96, gutter: 10 };
 export const GRID_COLS = 12;
 
 export type SlotRole = 'head' | 'text' | 'image' | 'card' | 'caption';

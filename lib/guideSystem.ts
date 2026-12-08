@@ -10,7 +10,7 @@ export type TypeId = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'body' | 'caption
 export type TypeDef = { name: string; font: string; weight: number; size: number; leading: number; tracking: number; case?: TextCase };
 export type SpaceRule = 'head-body' | 'intro-content' | 'part' | 'section' | 'box-gap' | 'box-pad' | 'el-gap';
 export type GuideSystem = { type: Record<TypeId, TypeDef>; space: Record<SpaceRule, number>;
-  /** The 12-column grid's margin and gutter, in pixels of a 1440 frame (unset: the layout library's 96 and 10) */ grid?: { margin: number; gutter: number }; /** Set when the studio has edited it; otherwise it follows the guidelines */ edited?: boolean };
+  /** The 12-column grid: the page's margin either side of its fixed width, and the gutter, in px (unset: 48 and 10) */ grid?: { margin: number; gutter: number }; /** Set when the studio has edited it; otherwise it follows the guidelines */ edited?: boolean };
 
 export const TYPE_IDS: TypeId[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'body', 'caption'];
 export const TYPE_USE: Record<TypeId, string> = {
@@ -121,10 +121,12 @@ const WHERE: Record<TypeId, string[]> = {
 export function systemCss(sys: GuideSystem): string {
   const S = '.gsys.gsys';
   const decl = (d: TypeDef) => `font-family: ${fam(d.font)}; font-weight: ${d.weight}; font-size: ${sizeCss(d.size)}; line-height: ${d.leading}; letter-spacing: ${d.tracking}em; text-transform: ${caseCss(d.case)};`;
-  const vars = Object.entries(sys.space).map(([k, v]) => `--sp-${k}: ${v}px;`).join(' ') + (sys.grid ? ` --g12-m: ${sys.grid.margin}; --g12-g: ${sys.grid.gutter};` : '');
+  const vars = Object.entries(sys.space).map(([k, v]) => `--sp-${k}: ${v}px;`).join(' ') + (sys.grid ? ` --g12-g: ${sys.grid.gutter};` : '');
   return [
     `.gsys { ${vars} }`,
     `${S} .pt-blocks:not(.ve-blocks) { gap: clamp(48px, 10vw, var(--sp-section)); }`,
+    // The grid's margin: the page's space either side of its fixed width, in the portal and on the editor's slides
+    ...(sys.grid ? [`@media (min-width: 761px) { .gsys.gsys.pt-page { --pt-px: ${sys.grid.margin}px; padding-inline: ${sys.grid.margin}px; max-width: calc(var(--pt-max, 1120px) - 96px + ${2 * sys.grid.margin}px); } .gsys .ve-slide.ve-slide { padding-inline: ${sys.grid.margin}px; width: ${1024 + 2 * sys.grid.margin}px; } }`] : []),
     // Paragraphs take the text's settings from the text block they're in
     `${S} :is(.gb-body, .gi-body, .gc-body, .pt-lede) p { font: inherit; letter-spacing: inherit; text-transform: inherit; }`,
     ...TYPE_IDS.map((id) => `${WHERE[id].map((w) => `${S} ${w}`).join(', ')} { ${decl(sys.type[id])} }`),

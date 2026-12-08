@@ -12,11 +12,9 @@ import { isAuto, kidsOf } from '@/lib/frames';
 // presents in containers) are held in a panel or box. Pages are never shown as pictures of the slide.
 
 const lum = (hex?: string) => { if (!hex || !/^#[0-9A-F]{6}$/i.test(hex)) return 1; const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
-// The 12-column grid: the guide's margin and gutter are pixels of a 1440 frame, scaled with the section; a row is as
-// tall as a column is wide (and grows if its words need more)
-const G12_U = '100cqw / 1440';
-const G12_VARS = { ['--gcols' as string]: '12', ['--gap' as string]: `calc(var(--g12-g, 10) * ${G12_U})`, ['--g12-mx' as string]: `calc(var(--g12-m, 96) * ${G12_U})`,
-  ['--row' as string]: `calc((100cqw - 2 * var(--g12-m, 96) * ${G12_U} - 11 * var(--g12-g, 10) * ${G12_U}) / 12)` } as React.CSSProperties;
+// The 12-column grid: 12 columns across the page's fixed width, the guide's gutter between them, and each row as tall
+// as a column is wide (it grows if its words need more)
+const G12_VARS = { ['--gcols' as string]: '12', ['--gap' as string]: 'calc(var(--g12-g, 10) * 1px)', ['--row' as string]: 'calc((100cqw - 11 * var(--gap)) / 12)' } as React.CSSProperties;
 
 export const textOn = (hex: string) => (lum(hex) > 0.6 ? '#000' : '#fff');
 const GAP_COL = { s: '10px', m: '20px', l: '40px' }, GAP_GRID = { s: '6px', m: '12px', l: '24px' }, ROW_H = { s: '44px', m: '64px', l: '96px' };

@@ -4,7 +4,7 @@
 // together as a picture (a collage, type set over a photo, a mockup, a cropped image, an example with a cross through
 // it) comes in as one locked image rather than being taken apart. Pure function over the REST node tree.
 
-import { GRID_DEFAULT } from '../grid12';
+import { FIGMA_GRID } from '../grid12';
 import { ratioOf, type Block, type BlockItem, type FNode, type ItemEl, type TextStyle, type TextCase, type Visual, type SectionLayout } from './blocks';
 
 type RN = FNode & {
@@ -220,7 +220,7 @@ function fitColumns(ps: { kind: Kind; b: Box }[], left: number, A: number) {
 /** The page on the 12-column grid: each piece's edges snapped to the columns of its content area (gutters in the
  *  layout library's proportion), and its top and height counted in square rows, each as tall as a column is wide */
 function onTwelve(ps: { kind: Kind; b: Box }[], left: number, A: number) {
-  const g = (A * GRID_DEFAULT.gutter) / (1440 - 2 * GRID_DEFAULT.margin), step = (A + g) / 12;
+  const g = (A * FIGMA_GRID.gutter) / (FIGMA_GRID.frame - 2 * FIGMA_GRID.margin), step = (A + g) / 12;
   const top = Math.min(...ps.map((p) => p.b.y));
   const rigid = (k: Kind) => k === 'image' || k === 'graphic' || k === 'card';
   return ps.map((p) => {
@@ -326,8 +326,8 @@ export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: O
     });
     const top = items.filter((it) => it.slot === 'text' && it.row === 1 && it.els?.some((e) => e.kind === 'heading'));
     if (top.length === 1) top[0].slot = 'head';
-    // Figma pixels scale with the section: the content is the 1440 frame's 1248 between its margins
-    const block: Omit<Block, 'original'> = { id: frame.id, source: frame.id, kind: 'grid', g12: true, layout: closestLayout(items), box: 'none', media: [], gridCols: 12, dw: Math.round((A * 1440) / (1440 - 2 * GRID_DEFAULT.margin)), items, styles };
+    // Figma pixels scale with the section: the page's content width is the section's width
+    const block: Omit<Block, 'original'> = { id: frame.id, source: frame.id, kind: 'grid', g12: true, layout: closestLayout(items), box: 'none', media: [], gridCols: 12, dw: Math.round(A), items, styles };
     return { block, visuals };
   }
 
