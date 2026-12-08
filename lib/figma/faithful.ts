@@ -4,6 +4,7 @@
 // together as a picture (a collage, type set over a photo, a mockup, a cropped image, an example with a cross through
 // it) comes in as one locked image rather than being taken apart. Pure function over the REST node tree.
 
+import { GRID_DEFAULT } from '../grid12';
 import { ratioOf, type Block, type BlockItem, type FNode, type ItemEl, type TextStyle, type TextCase, type Visual, type SectionLayout } from './blocks';
 
 type RN = FNode & {
@@ -19,6 +20,7 @@ type Kind = 'text' | 'stack' | 'card' | 'image' | 'graphic' | 'wrapper' | 'empty
 
 export type FaithfulOpts = {
   /** Repeating page furniture (page numbers, running heads), never content */ furniture?: Set<string>;
+  /** Place the page on the 12-column grid with square rows (Labs: the 'grid12' stage), instead of the page's own columns */ grid12?: boolean;
   /** The project typeface role for a Figma font family; unknown families fall back to the platform's own typeface */
   fontRole?: (family: string) => string | undefined;
 };
@@ -215,6 +217,22 @@ function fitColumns(ps: { kind: Kind; b: Box }[], left: number, A: number) {
   return { n: best!.n, g, place: best!.place };
 }
 
+/** The page on the 12-column grid: each piece's edges snapped to the columns of its content area (gutters in the
+ *  layout library's proportion), and its top and height counted in square rows, each as tall as a column is wide */
+function onTwelve(ps: { kind: Kind; b: Box }[], left: number, A: number) {
+  const g = (A * GRID_DEFAULT.gutter) / (1440 - 2 * GRID_DEFAULT.margin), step = (A + g) / 12;
+  const top = Math.min(...ps.map((p) => p.b.y));
+  const rigid = (k: Kind) => k === 'image' || k === 'graphic' || k === 'card';
+  return ps.map((p) => {
+    const l = p.b.x - left, r = p.b.x + p.b.w - left;
+    const s = Math.max(0, Math.min(11, Math.round(l / step)));
+    const e = Math.max(s + 1, Math.min(12, rigid(p.kind) ? Math.round((r + g) / step) : Math.ceil((r + g) / step - 0.15)));
+    const row = Math.max(1, Math.round((p.b.y - top) / step) + 1);
+    const h = Math.max(1, Math.round((p.b.h + g) / step));
+    return { col: s + 1, w: e - s, row, h };
+  });
+}
+
 /** Rows: pieces that start at the same height share a row; the space between rows is kept */
 function fitRows(ps: { b: Box }[]) {
   const tops: number[] = [];
@@ -243,6 +261,7 @@ export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: O
   const left = page.x + margin, A = page.w - margin * 2;
   const cols = fitColumns(ps, left, A);
   const rows = fitRows(ps);
+  const g12 = opts.grid12 ? onTwelve(ps, left, A) : null;
 
   const visuals: Visual[] = [];
   const styles: Record<string, TextStyle> = {};
@@ -251,7 +270,7 @@ export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: O
   const items: BlockItem[] = ps.map((p, i) => {
     const id = 'f' + uid(p.n.id);
     const place = cols.place[i];
-    const at = { col: place.s + 1, w: place.e - place.s, row: rows.startOf(p) + 1, h: rows.span(p) };
+    const at = g12 ? g12[i] : { col: place.s + 1, w: place.e - place.s, row: rows.startOf(p) + 1, h: rows.span(p) };
     if (p.kind === 'image' || p.kind === 'graphic') {
       const graphic = p.kind === 'graphic';
       visuals.push({ nodeId: p.n.id, kind: graphic ? 'graphic' : 'photo', w: Math.round(p.b.w), h: Math.round(p.b.h), share: area(p.b) / area(page), item: id });
@@ -297,6 +316,20 @@ export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: O
     return item;
   });
   if (!items.some((it) => it.els?.length)) return null;
+  if (g12) {
+    // On the grid, pictures and frames fill the cells they're given, rather than keeping their own shape
+    items.forEach((it, i) => {
+      const k = ps[i].kind;
+      it.slot = k === 'image' || k === 'graphic' ? 'image' : k === 'card' ? 'card' : 'text';
+      if (it.slot === 'image') it.els = it.els!.map((e) => ({ ...e, look: { ...e.look, ratio: 'auto', sh: 'fill' } }));
+      if (it.slot === 'card' && it.look) it.look = { ...it.look, ratio: undefined };
+    });
+    const top = items.filter((it) => it.slot === 'text' && it.row === 1 && it.els?.some((e) => e.kind === 'heading'));
+    if (top.length === 1) top[0].slot = 'head';
+    // Figma pixels scale with the section: the content is the 1440 frame's 1248 between its margins
+    const block: Omit<Block, 'original'> = { id: frame.id, source: frame.id, kind: 'grid', g12: true, layout: closestLayout(items), box: 'none', media: [], gridCols: 12, dw: Math.round((A * 1440) / (1440 - 2 * GRID_DEFAULT.margin)), items, styles };
+    return { block, visuals };
+  }
 
   const block: Omit<Block, 'original'> = {
     id: frame.id, source: frame.id, kind: 'grid', layout: closestLayout(items), box: 'none', media: [],
