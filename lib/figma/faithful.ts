@@ -308,6 +308,32 @@ export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: O
 
 /** The layout in the library a page is closest to, so the editor names it and can switch it like any other. The page
  *  itself is still placed exactly as in Figma. */
+// A row of 2–3 same-width pictures or panels, each with words in the row
+// directly above or below it, lined up column by column. An intro
+// spanning the section may sit above. Captions above, or single short
+// captions below, read as "captioned"; a label and a line below as "described".
+function captionedCols(all: { it: BlockItem; k: string }[], rows: number[]): SectionLayout | null {
+  const at = (r: number) => all.filter((x) => (x.it.row || 1) === r);
+  const near = (a: BlockItem, b: BlockItem) => Math.abs((a.col || 1) - (b.col || 1)) <= 1;
+  for (let i = 0; i < rows.length; i++) {
+    const body = at(rows[i]);
+    if (body.length < 2 || body.length > 3 || !body.some((x) => x.k !== 'text')) continue;
+    if (!body.every((x) => Math.abs((x.it.w || 1) - (body[0].it.w || 1)) <= 1)) continue;
+    for (const j of [i - 1, i + 1]) {
+      if (j < 0 || j >= rows.length) continue;
+      const caps = at(rows[j]);
+      if (caps.length !== body.length || !caps.every((c) => c.k === 'text')) continue;
+      if (!body.every((b) => caps.some((c) => near(b.it, c.it)))) continue;
+      const rest = all.filter((x) => !body.includes(x) && !caps.includes(x));
+      if (rest.some((x) => x.k !== 'text' || (x.it.row || 1) > Math.min(rows[i], rows[j]))) continue;
+      const short = caps.every((c) => (c.it.els || []).filter((e) => !!e.text).length <= 1);
+      const n = body.length;
+      return j < i || short ? (n === 3 ? 'caps3' : 'caps2') : (n === 3 ? 'pics3' : 'pics2');
+    }
+  }
+  return null;
+}
+
 export function closestLayout(items: BlockItem[]): SectionLayout {
   const kindOf = (it: BlockItem) => it.els?.length === 1 && it.els[0].kind === 'frame' && it.els[0].look?.fill?.type === 'image' ? 'image' : it.look?.fill || it.look?.stroke ? 'card' : 'text';
   const all = items.filter((it) => !it.hidden).map((it) => ({ it, k: kindOf(it) }));
@@ -325,6 +351,8 @@ export function closestLayout(items: BlockItem[]): SectionLayout {
     if (img.length + card.length === 2) return 'aside-pair';
   }
   if (!txt.length && !card.length && img.length === 1) return 'image';
+  const cols = captionedCols(all, rows);
+  if (cols) return cols;
   if (!txt.length && !img.length && oneRow && same(card) && card.length <= 4) return (`cols${card.length}`) as SectionLayout;
   if (!card.length && oneRow && same(img) && img.length <= 3 && txt.length <= 1) return img.length === 3 ? 'caps3' : 'caps2';
   // Pictures in a row, each with words under it
