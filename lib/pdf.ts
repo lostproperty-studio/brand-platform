@@ -82,6 +82,9 @@ export type SlideAdd = {
 /** One slide's own settings, over its kind's */
 export type SlideOverrides = Partial<Look> & {
   /** Text boxes and frames added to this slide */ adds?: SlideAdd[];
+  /** The slide's own elements taken off it: 'logo', 'header', 'page', and the words ('heading', 'sub', 'meta' on the
+   *  title slide; 'number', 'title', 'intro' on a divider) */ hide?: string[];
+  /** The logo's height on this slide, in pixels */ logoSize?: number;
   /** Where the header frame and the content frame sit on the grid, over the defaults for the kind of section */ place?: { head?: Area; body?: Area };
   /** The header frame's auto layout */ headLayout?: HeadLayout;
   /** Grid columns for the section's header (above the hang line) and its body (from the hang line) */ head?: Span; body?: Span;
@@ -203,7 +206,7 @@ export function readPdf(content: unknown, colours: { hex: string }[] = []): PdfS
 export function pdfPaths(content: unknown): string[] {
   const p = (content as { pdf?: Partial<PdfSettings> } | null)?.pdf; if (!p) return [];
   const addPics = Object.values(p.slides || {}).flatMap((s) => (s?.adds || []).map((a) => (a.look?.fill?.type === 'image' ? a.look.fill.media.path : undefined)));
-  return [p.title?.image, p.divider?.image, p.section?.image, ...Object.values(p.slides || {}).map((s) => s?.image), ...addPics].filter((x): x is string => !!x);
+  return [p.title?.image, p.divider?.image, p.section?.image, ...Object.values(p.slides || {}).map((s) => s?.image), ...addPics].filter((x): x is string => !!x && !x.startsWith('logo:'));
 }
 
 /** The type styles: the guide's styles at slide sizes, with the studio's changes */

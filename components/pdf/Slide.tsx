@@ -24,20 +24,21 @@ const pos = (f: [number, number]) => `${f[0]}% ${f[1]}%`;
 const Paras = ({ text, className, style, field }: { text?: string; className: string; style?: React.CSSProperties; field?: string }) => !text ? null : <div className={className} style={style} data-pdf-field={field}>{text.split(/\n+/).filter((p) => p.trim()).map((p, i) => <p key={i}>{p}</p>)}</div>;
 
 /** The logo file that suits the slide, shown as it is (light artwork on dark slides) */
-function Logo({ logo, place, cfg }: { logo?: KitLogo; place: LogoPlace; cfg: PdfSettings }) {
+function Logo({ logo, place, cfg, size }: { logo?: KitLogo; place: LogoPlace; cfg: PdfSettings; size?: number }) {
   if (!logo || place === 'none') return null;
   const m = cfg.margins;
-  const st: React.CSSProperties = place === 'centre' ? { left: '50%', top: '50%', transform: 'translate(-50%, -50%)', height: 200, maxWidth: '50%' }
+  const st: React.CSSProperties = place === 'centre' ? { left: '50%', top: '50%', transform: 'translate(-50%, -50%)', height: size ?? 200, maxWidth: size ? '90%' : '50%' }
     : { [place.startsWith('top') ? 'top' : 'bottom']: Math.max(24, m[place.startsWith('top') ? 'top' : 'bottom'] / 2 - 24), [place.endsWith('left') ? 'left' : 'right']: m[place.endsWith('left') ? 'left' : 'right'] };
-  return <img className="pd2-logo" src={logo.url} alt="" style={{ ...st, objectFit: 'contain', objectPosition: place.endsWith('right') ? 'right center' : place === 'centre' ? 'center' : 'left center' }} data-logo={logo.key} />;
+  if (size && place !== 'centre') Object.assign(st, { height: size, maxWidth: size * 10 });
+  return <img className="pd2-logo" data-fix="logo" src={logo.url} alt="" style={{ ...st, objectFit: 'contain', objectPosition: place.endsWith('right') ? 'right center' : place === 'centre' ? 'center' : 'left center' }} data-logo={logo.key} />;
 }
 
 /** Words you can change on the slide itself (title slide and dividers only) */
-function Words({ value, fallback, onSave, id, tag: Tag = 'p', label }: { value?: string; fallback: string; onSave?: (v: string) => void; id: StyleId; tag?: 'p' | 'h1' | 'h2'; label: string }) {
+function Words({ value, fallback, onSave, id, tag: Tag = 'p', label, fix }: { value?: string; fallback: string; onSave?: (v: string) => void; id: StyleId; tag?: 'p' | 'h1' | 'h2'; label: string; fix?: string }) {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { if (ref.current && document.activeElement !== ref.current) ref.current.innerText = value || fallback; }, [value, fallback]);
-  if (!onSave) return (value || fallback) ? <Tag className={cls(id)}>{value || fallback}</Tag> : null;
-  return <Tag ref={ref as never} className={cls(id, 'pd2-ed')} contentEditable suppressContentEditableWarning spellCheck={false} role="textbox" aria-label={label}
+  if (!onSave) return (value || fallback) ? <Tag className={cls(id)} data-fix={fix}>{value || fallback}</Tag> : null;
+  return <Tag ref={ref as never} data-fix={fix} className={cls(id, 'pd2-ed')} contentEditable suppressContentEditableWarning spellCheck={false} role="textbox" aria-label={label}
     onBlur={(e) => { const v = (e.currentTarget as HTMLElement).innerText.trim(); if (v !== (value || fallback)) onSave(v === fallback ? '' : v); }}
     onKeyDown={(e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); (e.currentTarget as HTMLElement).blur(); } }} />;
 }
@@ -113,10 +114,11 @@ export function Slide({ s, ctx, onWords, onAddText }: { s: SlideInfo; ctx: Slide
   // A logo that sits on a bleeding picture takes the version for dark backgrounds
   const onPic = spec.bleed && !!b && (b.kind !== 'split' || look.logo === 'centre' || look.logo.endsWith('right') === (b.side !== 'left'));
   const logo = logoFor(logos, cfg, onPic ? '#ffffff' : look.ink, ov.logoFile);
+  const hid = new Set(ov.hide || []);
   const furniture = (headL: number, coversR: boolean) => <>
-    {look.header && s.kind !== 'title' && ch ? <p className={cls('label', 'pd2-header')} style={{ left: headL, top: m.top / 2 }}><span>{String(s.n).padStart(2, '0')}</span><span>{ch.title}</span></p> : null}
-    {look.pageNumber && s.page ? <p className={cls('label', 'pd2-pg')} style={{ bottom: m.bottom / 2, ...(coversR ? { left: headL } : { right: m.right }) }}>{String(s.page).padStart(2, '0')}<span className="pd2-of"> / {String(total).padStart(2, '0')}</span></p> : null}
-    <Logo logo={logo} place={look.logo} cfg={cfg} />
+    {look.header && !hid.has('header') && s.kind !== 'title' && ch ? <p data-fix="header" className={cls('label', 'pd2-header')} style={{ left: headL, top: m.top / 2 }}><span>{String(s.n).padStart(2, '0')}</span><span>{ch.title}</span></p> : null}
+    {look.pageNumber && !hid.has('page') && s.page ? <p data-fix="page" className={cls('label', 'pd2-pg')} style={{ bottom: m.bottom / 2, ...(coversR ? { left: headL } : { right: m.right }) }}>{String(s.page).padStart(2, '0')}<span className="pd2-of"> / {String(total).padStart(2, '0')}</span></p> : null}
+    {hid.has('logo') ? null : <Logo logo={logo} place={look.logo} cfg={cfg} size={ov.logoSize} />}
   </>;
   const shell = (kind: string, children: React.ReactNode, extra?: React.ReactNode, headL = m.left, coversR = false) =>
     <div className={`pd2-s pd2-${kind} al-${look.align}${isLightInk(look.ink) ? ' on-dark' : ''}`} style={{ background: look.gradient ? gradientCss(look.gradient) : look.bg, color: look.ink }} data-slide={s.id}>
@@ -131,20 +133,21 @@ export function Slide({ s, ctx, onWords, onAddText }: { s: SlideInfo; ctx: Slide
 
   if (s.kind === 'title') {
     const t = cfg.title, year = new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-    if (!t.words) return shell('title', null);
+    const on = (f: string) => !!t.words && !hid.has(f);
+    if (!on('heading') && !on('sub') && !on('meta')) return shell('title', null);
     return shell('title', <div className="pd2-area" style={area}><TextRow spec={spec} cfg={cfg}
-      head={<Words tag="h1" id="title" label="Title" value={t.heading} fallback={client} onSave={onWords ? (v) => onWords('heading', v) : undefined} />}
-      body={<><Words id="subhead" label="Subtitle" value={t.sub} fallback="Brand guidelines" onSave={onWords ? (v) => onWords('sub', v) : undefined} />
-        <Words id="caption" label="Date" value={t.meta} fallback={year} onSave={onWords ? (v) => onWords('meta', v) : undefined} /></>} /></div>);
+      head={on('heading') ? <Words tag="h1" id="title" label="Title" fix="heading" value={t.heading} fallback={client} onSave={onWords ? (v) => onWords('heading', v) : undefined} /> : null}
+      body={on('sub') || on('meta') ? <>{on('sub') ? <Words id="subhead" label="Subtitle" fix="sub" value={t.sub} fallback="Brand guidelines" onSave={onWords ? (v) => onWords('sub', v) : undefined} /> : null}
+        {on('meta') ? <Words id="caption" label="Date" fix="meta" value={t.meta} fallback={year} onSave={onWords ? (v) => onWords('meta', v) : undefined} /> : null}</> : null} /></div>);
   }
   if (!ch) return <div className="pd2-s" />;
   if (s.kind === 'divider') {
     const d = cfg.divider, own = cfg.dividers?.[ch.id] || {};
     const intro = own.intro || ch.lede;
     return shell('divider', <div className="pd2-area" style={area}><TextRow spec={spec} cfg={cfg}
-      head={<>{d.number ? <p className={cls('label', 'pd2-num')}>{String(s.n).padStart(2, '0')}</p> : null}
-        <Words tag="h2" id="divider" label="Chapter name" value={own.title} fallback={ch.title} onSave={onWords ? (v) => onWords('title', v) : undefined} /></>}
-      body={d.intro && (intro || onWords) ? <Words id="subhead" label="Introduction" value={own.intro} fallback={ch.lede || (onWords ? 'Add an introduction' : '')} onSave={onWords ? (v) => onWords('intro', v === 'Add an introduction' ? '' : v) : undefined} /> : null} /></div>);
+      head={<>{d.number && !hid.has('number') ? <p data-fix="number" className={cls('label', 'pd2-num')}>{String(s.n).padStart(2, '0')}</p> : null}
+        {hid.has('title') ? null : <Words tag="h2" id="divider" label="Chapter name" fix="title" value={own.title} fallback={ch.title} onSave={onWords ? (v) => onWords('title', v) : undefined} />}</>}
+      body={d.intro && !hid.has('intro') && (intro || onWords) ? <Words id="subhead" label="Introduction" fix="intro" value={own.intro} fallback={ch.lede || (onWords ? 'Add an introduction' : '')} onSave={onWords ? (v) => onWords('intro', v === 'Add an introduction' ? '' : v) : undefined} /> : null} /></div>);
   }
   if (!b) return <div className="pd2-s" />;
 

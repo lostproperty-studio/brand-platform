@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, Frame as FrameIc, ImagePlus, MousePointer2, SquarePlus, Trash2, Type as TypeIc, Copy, ChevronRight, Download, Eye, EyeOff, Grid3x3, Keyboard, Link2, Link2Off, Loader2, Redo2, RotateCcw, Rows3, Undo2 } from 'lucide-react';
+import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, ChevronDown, Hash, Heading as HeadingIc, Upload, BadgeCheck, PanelTop, Calendar, AlignLeft as TextIc, Frame as FrameIc, ImagePlus, MousePointer2, SquarePlus, Trash2, Type as TypeIc, Copy, ChevronRight, Download, Eye, EyeOff, Grid3x3, Keyboard, Link2, Link2Off, Loader2, Redo2, RotateCcw, Rows3, Undo2 } from 'lucide-react';
 import type { Block, Guide } from '@/lib/portal/guide';
 import { defaultSystem, type GuideSystem, type SpaceRule } from '@/lib/guideSystem';
 import { groupOf, groupTexts, itemEls, textPart, ungroupTexts } from '@/lib/figma/blocks';
@@ -44,6 +44,11 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const [xsel, setXsel] = useState<string | null>(null);
   const [addFill, setAddFill] = useState(false);
   const [dragAdd, setDragAdd] = useState<string | null>(null);
+  // One of the slide's own elements selected (its logo, words, chapter header, page number), and the assets panel
+  const [fsel, setFsel] = useState<string | null>(null);
+  const [fixRect, setFixRect] = useState<Rect | null>(null);
+  const [assetsOpen, setAssetsOpen] = useState(true);
+  const assetIn = useRef<HTMLInputElement>(null);
   const addFileIn = useRef<HTMLInputElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const [printing, setPrinting] = useState(false);
@@ -52,7 +57,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const [show, setShow] = useState({ grid: true });
   const [linked, setLinked] = useState(() => { const m = cfg.margins; return m.left === m.right && m.top === m.bottom; });
   const [overflow, setOverflow] = useState('');
-  const allUrls = useMemo(() => ({ ...urls, ...added }), [urls, added]);
+  // Logo files are reachable as 'logo:<kit path>', so a frame can be filled with one
+  const allUrls = useMemo(() => ({ ...urls, ...added, ...Object.fromEntries(logos.map((l) => ['logo:' + l.key, l.url])) }), [urls, added, logos]);
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem('pd2-show') || 'null'); if (v && typeof v.grid === 'boolean') setShow(v); } catch { /* the default is fine */ } }, []);
   const toggle = (k: 'grid') => setShow((s) => { const n = { ...s, [k]: !s[k] }; try { localStorage.setItem('pd2-show', JSON.stringify(n)); } catch { /* not kept */ } return n; });
 
@@ -281,6 +287,10 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     const t = setTimeout(measure, 120); document.fonts?.ready.then(measure);
     return () => clearTimeout(t);
   }, [dsel, multi, cfg, cur.id, entries]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const measure = () => { const n = fsel ? boxRef.current?.querySelector<HTMLElement>(`.pd2-zoom [data-fix="${CSS.escape(fsel)}"]`) : null; setFixRect(n ? rectOf([n]) : null); };
+    measure(); const t = setTimeout(measure, 120); return () => clearTimeout(t);
+  }, [fsel, cfg, cur.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const onDown = (e: React.MouseEvent) => {
     const t0 = e.target as HTMLElement;
     if (t0.closest('.pd3-chip, .pd3-place')) return;
@@ -295,6 +305,13 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       return;
     }
     if (xsel) setXsel(null);
+    // The slide's own elements: the logo, its words, the chapter header and the page number
+    const fixNode = t0.closest<HTMLElement>('[data-fix]');
+    if (fixNode) {
+      if (!t0.isContentEditable) { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); }
+      setMulti([]); setDsel(null); setFsel(fixNode.dataset.fix!); setTab('design'); return;
+    }
+    if (fsel) setFsel(null);
     if (cur.kind !== 'section') return;
     e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); const s0 = selAt(e.target as HTMLElement);
     // Shift adds texts to the selection, to group them with ⌘G
@@ -391,8 +408,9 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const stackAdd = (id: string, to: number) => { const l = [...adds]; const i = l.findIndex((a) => a.id === id); if (i < 0) return; const [x] = l.splice(i, 1); l.splice(Math.max(0, Math.min(l.length, to)), 0, x); setAdds(l); };
   const zoomNow = () => (boxRef.current?.querySelector<HTMLElement>('.pd2-box')?.getBoundingClientRect().width || SLIDE_W) / SLIDE_W;
   const editAddText = (id: string) => requestAnimationFrame(() => { const n = boxRef.current?.querySelector<HTMLElement>(`[data-add="${CSS.escape(id)}"] .pd2-ed`); if (!n) return; n.focus(); const r = document.createRange(); r.selectNodeContents(n); const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(r); });
-  useEffect(() => { if (dsel) setXsel(null); }, [dsel]);
-  useEffect(() => { setXsel(null); setAddFill(false); }, [cur.id]);
+  useEffect(() => { if (dsel) { setXsel(null); setFsel(null); } }, [dsel]);
+  useEffect(() => { if (xsel) setFsel(null); }, [xsel]);
+  useEffect(() => { setXsel(null); setFsel(null); setAddFill(false); }, [cur.id]);
 
   // The guideline editor's keys: undo and redo, Esc and Enter round the layers, ⌫ to leave out, ⌘[ ⌘] to reorder,
   // ⇧⌘H to leave the slide out, the arrows to move the selected frame on the grid, ? for the list
@@ -407,6 +425,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       if (typing || (t.closest('.pd2-film') && e.key.startsWith('Arrow'))) return;
       if (e.key === '?') { setKeysOpen((o) => !o); return; }
       if (cmd && e.shiftKey && k === 'h' && skipKey) { e.preventDefault(); toggleSkip(skipKey); return; }
+      if (fsel && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); showFix(fsel, false); setFsel(null); return; }
+      if (fsel && e.key === 'Escape') { e.preventDefault(); setFsel(null); return; }
       if (curAdd) {
         if (e.key === 'Escape') { e.preventDefault(); setXsel(null); return; }
         if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); removeAdd(curAdd.id); return; }
@@ -540,7 +560,41 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   </div>;
   // ---------- Something added to the slide, selected: a text box or a frame, with the regular controls
   const palette = colours.map((c) => ({ name: c.name || c.hex, hex: c.hex }));
-  const putAddPic = (id: string, path: string) => { const a = adds.find((x) => x.id === id); editAdd(id, { look: { ...(a?.look || {}), fill: { type: 'image', media: { path, w: 0, h: 0, kind: 'photo' } } } }); };
+  const putAddPic = (id: string, path: string) => putAsset(id, { path, logo: path.startsWith('logo:') });
+  const putAsset = (id: string, x: Asset) => { const a = adds.find((y) => y.id === id); editAdd(id, { look: { ...(a?.look || {}), fill: { type: 'image', media: { path: x.path, w: 0, h: 0, kind: x.logo ? 'graphic' : 'photo' } }, ...(x.logo ? { fit: 'fit' as const } : {}) } }); };
+  // ---------- Assets: the brand's logos and pictures, to drag onto the slide (a new frame), into a frame or onto a fill
+  const ASSET = 'application/x-lp-asset';
+  const dragAsset = (e: React.DragEvent, x: Asset) => { e.dataTransfer.setData(ASSET, JSON.stringify(x)); e.dataTransfer.effectAllowed = 'copy'; };
+  const readAsset = (e: React.DragEvent): Asset | null => { try { const v = e.dataTransfer.getData(ASSET); return v ? JSON.parse(v) as Asset : null; } catch { return null; } };
+  const dropZone = (put: (x: Asset) => void) => ({
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes(ASSET)) { e.preventDefault(); e.stopPropagation(); (e.currentTarget as HTMLElement).classList.add('pd3-dropok'); } },
+    onDragLeave: (e: React.DragEvent) => (e.currentTarget as HTMLElement).classList.remove('pd3-dropok'),
+    onDrop: (e: React.DragEvent) => { (e.currentTarget as HTMLElement).classList.remove('pd3-dropok'); const x = readAsset(e); if (!x) return; e.preventDefault(); e.stopPropagation(); put(x); }
+  });
+  /** An asset as a new frame on the slide, at a grid cell (the middle when there's none) */
+  const addAsset = (x: Asset, at?: [number, number]) => {
+    const cols = cfg.grid.cols, rows = cfg.grid.rows || 11;
+    const w = Math.max(1, Math.round(cols * (x.logo ? 0.2 : 0.3))), h = x.logo ? 1 : Math.max(1, Math.round(rows * 0.4));
+    const c0 = Math.max(1, Math.min(cols - w + 1, at ? at[0] : Math.floor((cols - w) / 2) + 1)), r0 = Math.max(1, Math.min(rows - h + 1, at ? at[1] : Math.floor((rows - h) / 2) + 1));
+    const a: SlideAdd = { id: newId(), kind: 'frame', name: x.name, area: { c: [c0, c0 + w - 1], r: [r0, r0 + h - 1] }, look: { fill: { type: 'image', media: { path: x.path, w: 0, h: 0, kind: x.logo ? 'graphic' : 'photo' } }, ...(x.logo ? { fit: 'fit' as const } : {}) } };
+    setAdds([...(latest.current.slides[cur.id]?.adds || []), a]); setMulti([]); setDsel(null); setXsel(a.id); setTab('design');
+  };
+  /** Clicking an asset: into the selected frame, as the selected logo's file, or as a new frame */
+  const useAsset = (x: Asset) => {
+    if (curAdd?.kind === 'frame') { putAsset(curAdd.id, x); return; }
+    if (fsel === 'logo' && x.logo) { setOv({ logoFile: x.path.slice(5) }); return; }
+    addAsset(x);
+  };
+  const onStageDrop = (e: React.DragEvent) => {
+    const x = readAsset(e); if (!x) return; e.preventDefault();
+    const t = e.target as HTMLElement;
+    const fr = t.closest<HTMLElement>('[data-add]'); const fa = fr ? adds.find((y) => y.id === fr.dataset.add) : undefined;
+    if (fa?.kind === 'frame') { putAsset(fa.id, x); setXsel(fa.id); return; }
+    if (x.logo && t.closest('[data-fix="logo"]')) { setOv({ logoFile: x.path.slice(5) }); setFsel('logo'); return; }
+    const box = boxRef.current?.querySelector<HTMLElement>('.pd2-box')?.getBoundingClientRect(); if (!box) return addAsset(x);
+    const z = box.width / SLIDE_W; const [c, r] = cellAt(cfg, (e.clientX - box.left) / z, (e.clientY - box.top) / z, 'start');
+    addAsset(x, [c, r]);
+  };
   const addPanel = !curAdd ? null : (() => { const a = curAdd, look = a.look || {}; const fill = look.fill;
     const sw = !fill ? 'transparent' : fill.type === 'colour' ? fill.colour : fill.type === 'gradient' ? gradientCss({ ...fill, angle: 90 }) : allUrls[fill.media.path] ? `center / cover url("${allUrls[fill.media.path]}")` : '#ddd';
     return <aside className="dp" aria-label="Design panel">
@@ -557,7 +611,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       </> : <>
         <section className="dp-sec tx" aria-label="Fill">
           <p className="dp-h">Fill</p>
-          <button type="button" className={'fp-swbtn' + (addFill ? ' on' : '')} onClick={() => setAddFill(!addFill)} aria-expanded={addFill}>
+          <button type="button" className={'fp-swbtn' + (addFill ? ' on' : '')} onClick={() => setAddFill(!addFill)} aria-expanded={addFill} {...dropZone((x) => putAsset(a.id, x))}>
             <span className="tx-sw" style={{ background: sw }} />
             <span className="fp-swl">{!fill ? 'Empty · choose a picture' : fill.type === 'colour' ? fill.colour.replace('#', '').toUpperCase() : fill.type === 'gradient' ? 'Linear gradient' : 'Picture'}</span>
             <span className="fp-swa">{look.fillAlpha ?? 100}%</span>
@@ -565,7 +619,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
           {addFill ? <FillPicker look={look} set={(patch) => editAdd(a.id, { look: { ...(latest.current.slides[cur.id]?.adds?.find((x) => x.id === a.id)?.look || {}), ...patch } })} palette={palette} pageColours={[]} kinds={['colour', 'gradient', 'image']} title="Frame fill"
             upload={() => addFileIn.current?.click()} onClose={() => setAddFill(false)} /> : null}
           <input ref={addFileIn} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const p = await upload(f); if (p) putAddPic(a.id, p); }} />
-          {!fill || fill.type === 'image' || addFill ? <Pics label="Brand pictures" none={false} value={fill?.type === 'image' ? fill.media.path : undefined} pics={withCurrent(fill?.type === 'image' ? fill.media.path : undefined)} set={(p) => p && putAddPic(a.id, p)} onUpload={async (f) => { const p = await upload(f); if (p) putAddPic(a.id, p); }} /> : null}
+          <p className="dp-tip" style={{ padding: 0 }}>Drag a picture or logo from Assets onto the frame, or onto this fill.</p>
         </section>
         <DpSec title="Appearance">
           <Num label="Corner radius" value={look.radius || 0} min={0} max={400} step={4} unit="px" set={(n) => editAdd(a.id, { look: { ...look, radius: n || undefined } })} />
@@ -590,6 +644,67 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       <span className="ly-n" title={`${addName(a)} · drag to restack`}>{addName(a)}</span>
       <button type="button" className={'ly-eye' + (a.hidden ? ' on' : '')} onClick={(e) => { e.stopPropagation(); editAdd(a.id, { hidden: a.hidden ? undefined : true }); }} aria-label={a.hidden ? `Show ${addName(a)}` : `Hide ${addName(a)}`}>{a.hidden ? <EyeOff {...I} size={14} /> : <Eye {...I} size={14} />}</button>
     </div>)}</div>
+  </section>;
+  // ---------- The slide's own elements as layers: shown, hidden (the eye, or ⌫) and edited in the panel
+  const hidden = new Set(ov.hide || []);
+  const TW = ['heading', 'sub', 'meta'];
+  const fixList: { id: string; name: string; icon: React.ReactNode }[] = [
+    ...(logos.length && L.logo !== 'none' ? [{ id: 'logo', name: 'Logo', icon: <BadgeCheck {...I} size={14} /> }] : []),
+    ...(cur.kind === 'title' ? [{ id: 'heading', name: 'Title', icon: <HeadingIc {...I} size={14} /> }, { id: 'sub', name: 'Subtitle', icon: <TextIc {...I} size={14} /> }, { id: 'meta', name: 'Date', icon: <Calendar {...I} size={14} /> }] : []),
+    ...(cur.kind === 'divider' ? [...(cfg.divider.number ? [{ id: 'number', name: 'Chapter number', icon: <Hash {...I} size={14} /> }] : []), { id: 'title', name: 'Chapter name', icon: <HeadingIc {...I} size={14} /> }, ...(cfg.divider.intro ? [{ id: 'intro', name: 'Introduction', icon: <TextIc {...I} size={14} /> }] : [])] : []),
+    ...(cur.kind !== 'title' && L.header ? [{ id: 'header', name: 'Chapter header', icon: <PanelTop {...I} size={14} /> }] : []),
+    ...(L.pageNumber && cur.page ? [{ id: 'page', name: 'Page number', icon: <Hash {...I} size={14} /> }] : [])
+  ];
+  const fixShown = (id: string) => !hidden.has(id) && (cur.kind !== 'title' || !TW.includes(id) || !!cfg.title.words);
+  const showFix = (id: string, on: boolean) => {
+    const c = latest.current; const h = new Set(c.slides[cur.id]?.hide || []);
+    // The title slide's words are off unless turned on: turning one on keeps the others off
+    if (on && cur.kind === 'title' && TW.includes(id) && !c.title.words) { TW.forEach((x) => h.add(x)); h.delete(id); save({ ...c, title: { ...c.title, words: true }, slides: { ...c.slides, [cur.id]: { ...(c.slides[cur.id] || {}), hide: [...h] } } }); return; }
+    if (on) h.delete(id); else h.add(id);
+    setOv({ hide: h.size ? [...h] : undefined });
+  };
+  const fixLayers = !fixList.length ? null : <section className="ly pd3-addly" aria-label="On this slide">
+    <p className="ly-h">{cur.kind === 'section' ? 'Page furniture' : 'On this slide'}</p>
+    <div className="ly-list" role="tree">{fixList.map((f) => { const on = fixShown(f.id); return <div key={f.id} role="treeitem" aria-selected={fsel === f.id}
+      className={'ly-row' + (fsel === f.id ? ' on' : '') + (on ? '' : ' off')} style={{ paddingLeft: 6 }}
+      onClick={() => { setMulti([]); setDsel(null); setXsel(null); setFsel(f.id); setTab('design'); }}>
+      <span className="ly-tw" /><span className="ly-ic">{f.icon}</span><span className="ly-n">{f.name}</span>
+      <button type="button" className={'ly-eye' + (on ? '' : ' on')} onClick={(e) => { e.stopPropagation(); showFix(f.id, !on); }} aria-label={on ? `Hide ${f.name}` : `Show ${f.name}`}>{on ? <Eye {...I} size={14} /> : <EyeOff {...I} size={14} />}</button>
+    </div>; })}</div>
+  </section>;
+  const wordKey = (id: string) => (cur.kind === 'title' ? id : id === 'title' ? 'title' : 'intro');
+  const wordVal = (id: string) => cur.kind === 'title' ? (cfg.title as Record<string, unknown>)[id] as string | undefined : cur.kind === 'divider' ? cfg.dividers?.[cur.chapter]?.[id as 'title' | 'intro'] : undefined;
+  const fixItem = fsel ? fixList.find((f) => f.id === fsel) : undefined;
+  const fixPanel = !fixItem ? null : <aside className="dp" aria-label="Design panel">
+    <DpHead title={fixItem.id === 'logo' ? 'Logo' : 'Text'} sub={`${fixItem.name} · this slide${fixShown(fixItem.id) ? '' : ' · hidden'}`} />
+    {fixItem.id === 'logo' ? <DpSec title="Logo">
+      <Row label="Position" over={has('logo')} onReset={() => clear('logo')}><select className="pd2-in" value={L.logo} onChange={(e) => setOv({ logo: e.target.value as LogoPlace })} aria-label="Logo position">{logoOpts.filter(([k]) => k !== 'none').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Row>
+      <Num label="Height (px)" value={ov.logoSize ?? (L.logo === 'centre' ? 200 : 48)} min={16} max={800} step={8} set={(n) => setOv({ logoSize: n })} />
+      <p className="pd2-h" style={{ marginTop: 10 }}>Logo file</p>
+      <div className="pd3-as-g">
+        <button type="button" className={'pd3-as-auto' + (!ov.logoFile ? ' on' : '')} onClick={() => clear('logoFile')}>Auto</button>
+        {logos.map((l) => <button key={l.key} type="button" className={(l.light ? 'dark' : '') + (ov.logoFile === l.key ? ' on' : '')} onClick={() => setOv({ logoFile: l.key })} title={l.name} aria-label={l.name}><img src={l.url} alt="" /></button>)}
+      </div>
+    </DpSec> : ['header', 'page', 'number'].includes(fixItem.id) ? <DpSec title="Page furniture"><p className="pd2-note">Set for every slide in Document › Page furniture. Hide it here for this slide only.</p></DpSec>
+      : <DpSec title="Text">
+        <textarea className="dp-in pd3-ta" rows={3} value={wordVal(fixItem.id) || ''} placeholder="As the guidelines have it" onChange={(e) => onWords(cur)(wordKey(fixItem.id), e.target.value)} aria-label={fixItem.name} />
+        <p className="pd2-note">Or click the words on the slide to write in place. These words are in the PDF only.</p>
+      </DpSec>}
+    <div className="pd2-foot">
+      {fixShown(fixItem.id) ? <button type="button" className="btn" onClick={() => { showFix(fixItem.id, false); setFsel(null); }}><Trash2 {...I} />Remove from this slide</button>
+        : <button type="button" className="btn" onClick={() => showFix(fixItem.id, true)}><Eye {...I} />Show on this slide</button>}
+    </div>
+  </aside>;
+  // The assets: logos and pictures to drag onto the slide, into a frame or onto a fill. Click one to use it too.
+  const assetsEl = <section className={'pd3-assets' + (assetsOpen ? ' open' : '')} aria-label="Assets">
+    <button type="button" className="pd3-as-h" onClick={() => setAssetsOpen((o) => !o)} aria-expanded={assetsOpen}><span>Assets</span><ChevronDown {...I} size={14} /></button>
+    {assetsOpen ? <div className="pd3-as-b">
+      {logos.length ? <><p className="pd3-as-l">Logos</p><div className="pd3-as-g">{logos.map((l) => <button key={l.key} type="button" className={l.light ? 'dark' : ''} draggable onDragStart={(e) => dragAsset(e, { path: 'logo:' + l.key, logo: true, name: l.name })} onClick={() => useAsset({ path: 'logo:' + l.key, logo: true, name: l.name })} title={`${l.name} · drag onto the slide`} aria-label={l.name}><img src={l.url} alt="" draggable={false} /></button>)}</div></> : null}
+      <p className="pd3-as-l">Pictures</p>
+      <div className="pd3-as-g">{pics.map((x) => <button key={x.path} type="button" className="pic" draggable onDragStart={(e) => dragAsset(e, { path: x.path, name: 'Picture' })} onClick={() => useAsset({ path: x.path, name: 'Picture' })} title="Drag onto the slide, a frame or a fill"><img src={x.url} alt="" draggable={false} /></button>)}
+        <button type="button" className="pd3-as-up" onClick={() => assetIn.current?.click()}><Upload {...I} size={14} /><span>Upload</span></button></div>
+      <input ref={assetIn} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) await upload(f); }} />
+    </div> : null}
   </section>;
   // ---------- The slide itself, selected: a frame in its own right, with a fill (colour, gradient or picture)
   const slideFill: FrameLook = L.image ? { fill: { type: 'image', media: { path: L.image, w: 0, h: 0, kind: 'photo' } }, fit: L.fit === 'contain' ? 'fit' : undefined }
@@ -641,7 +756,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     </DpSec> : null}
     <section className="dp-sec tx" aria-label="Fill">
       <p className="dp-h">Fill{has('bg', 'image', 'gradient', 'fit', 'dim', 'focus') ? <span className="dp-h-x"><button type="button" className="tx-ic" onClick={() => clear('bg', 'image', 'gradient', 'fit', 'dim', 'focus')} aria-label="Back to the document’s fill" data-tip="Back to the document’s"><RotateCcw {...I} size={13} /></button></span> : null}</p>
-      <button type="button" className={'fp-swbtn' + (fillOpen ? ' on' : '')} onClick={() => setFillOpen(!fillOpen)} aria-expanded={fillOpen}>
+      <button type="button" className={'fp-swbtn' + (fillOpen ? ' on' : '')} onClick={() => setFillOpen(!fillOpen)} aria-expanded={fillOpen} {...dropZone((a) => setOv({ image: a.path, ...(L.gradient ? { gradient: null } : {}), ...(has('ink') ? {} : { ink: inkOn(L.bg) }) }))}>
         <span className="tx-sw" style={{ background: fillSw }} />
         <span className="fp-swl">{fillName}</span>
         <span className="fp-swa">100%</span>
@@ -649,7 +764,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       {fillOpen ? <FillPicker look={slideFill} set={(patch) => setSlideFill(patch)} palette={palette} pageColours={[]} kinds={['colour', 'gradient', 'image']} title="Slide fill"
         upload={() => fileIn.current?.click()} onClose={() => setFillOpen(false)} /> : null}
       <input ref={fileIn} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const p = await upload(f); if (p) setOv({ image: p, ...(L.gradient ? { gradient: null } : {}), ...(has('ink') ? {} : { ink: '#ffffff' }) }); }} />
-      {L.image || fillOpen ? <Pics label="Brand pictures" value={L.image || undefined} pics={withCurrent(L.image)} set={(p) => setOv(p ? { image: p, ...(has('ink') ? {} : { ink: '#ffffff' }) } : { image: '' })} onUpload={async (f) => { const p = await upload(f); if (p) setOv({ image: p }); }} /> : null}
+      {L.image ? <button type="button" className="btn pd3-rm" onClick={() => setOv({ image: '' })}>Remove the picture</button> : null}
+      <p className="dp-tip" style={{ padding: 0 }}>Drag a picture or logo from Assets onto this fill.</p>
       {L.image ? <>
         <Row label="Tint" over={has('dim')} onReset={() => clear('dim')}><input className="pd2-range" type="range" min={0} max={90} step={5} value={L.dim} onChange={(e) => setOv({ dim: Number(e.target.value) })} aria-label="Background colour over the picture, in percent" /></Row>
         {allUrls[L.image] ? <Focus url={allUrls[L.image]} value={L.focus} set={(v) => setOv({ focus: v })} /> : null}
@@ -765,7 +881,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     <span className="pd3-place-tag" onPointerDown={(e) => dragArea(e, curAdd.area, (n) => editAdd(curAdd.id, { area: n }), 'move', z)} title="Drag to move it on the grid">{addName(curAdd)} · {areaName(curAdd.area)}</span>
     {(['l', 'r', 't', 'b'] as const).map((m) => <span key={m} className={'pd3-edge ' + m} onPointerDown={(e) => dragArea(e, curAdd.area, (n) => editAdd(curAdd.id, { area: n }), m, z)} title="Drag to resize; it snaps to the grid" />)}
   </div>;
-  const overlay = (z: number) => { if (cur.kind !== 'section') return curAdd ? <div className="pd3-ov">{addPlace(z)}</div> : null;
+  const fixSel = fixRect ? <span className="pd3-sel el" style={{ left: fixRect.x, top: fixRect.y, width: fixRect.w, height: fixRect.h }} /> : null;
+  const overlay = (z: number) => { if (cur.kind !== 'section') return curAdd || fixSel ? <div className="pd3-ov">{addPlace(z)}{fixSel}</div> : null;
     const which = placeOf(dsel), a = which === 'head' ? spec.headArea : which === 'body' ? spec.bodyArea : undefined, bx = a ? areaBox(cfg, a) : null;
     return <div className="pd3-ov" aria-hidden={!linkChip}>
     {rects.marks.map((r, i) => <span key={i} className="pd3-mark" style={{ left: r.x + r.w - 5, top: r.y - 5 }} title="Changed in this PDF" />)}
@@ -777,7 +894,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       <span className="pd3-move" onPointerDown={(e) => startDrag(e, which, 'move', z)} />
       {(['l', 'r', 't', 'b'] as const).map((m) => <span key={m} className={'pd3-edge ' + m} onPointerDown={(e) => startDrag(e, which, m, z)} title="Drag to resize; it snaps to the grid" />)}
     </div> : null}
-    {addPlace(z)}
+    {addPlace(z)}{fixSel}
     {linkChip}
   </div>; };
   const keysList: [string, string][] = [['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['T  F', 'Add a text box or frame (with Allow overrides on)'], ['⌘D', 'Duplicate what you added'], ['Esc', 'Select the frame around'], ['Enter', 'Select inside'], ['← → ↑ ↓', 'Move the header or content frame on the grid'], ['⇧ + arrows', 'Resize it a column or row'], ['⇧ click', 'Add a text to the selection'], ['⌘G  ⇧⌘G', 'Group the selected texts in an auto layout, or ungroup'], ['⌫', 'Leave the selection out of the PDF'], ['⌘[  ⌘]', 'Move a frame earlier or later'], ['⇧⌘H', 'Leave this slide out'], ['?', 'These shortcuts']];
@@ -812,10 +929,11 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
           </div>
         </div>; })}
       </nav>
-      <div className="pd2-lyr">{addLayers}{layersEl}</div>
+      <div className="pd2-lyr">{addLayers}{fixLayers}{cur.kind === 'section' ? layersEl : null}</div>
+      {assetsEl}
       </div>
       <main className="pd2-stage" aria-label="Selected slide">
-        <Fit>{(w) => <div ref={boxRef} className={'pd3-stage' + (cur.kind === 'section' ? ' picking' : '')} onMouseDownCapture={onDown} onDoubleClick={(e) => { const n = (e.target as HTMLElement).closest<HTMLElement>('[data-add]'); const a = n && adds.find((x) => x.id === n.dataset.add); if (a?.kind === 'text') editAddText(a.id); else if (a) setAddFill(true); }} onMouseMove={onMove} onMouseLeave={() => { hoverNode.current = null; setRects((p) => ({ ...p, hover: null })); }}>
+        <Fit>{(w) => <div ref={boxRef} className={'pd3-stage' + (cur.kind === 'section' ? ' picking' : '')} onDragOver={(e) => { if (e.dataTransfer.types.includes(ASSET)) e.preventDefault(); }} onDrop={onStageDrop} onMouseDownCapture={onDown} onDoubleClick={(e) => { const n = (e.target as HTMLElement).closest<HTMLElement>('[data-add]'); const a = n && adds.find((x) => x.id === n.dataset.add); if (a?.kind === 'text') editAddText(a.id); else if (a) setAddFill(true); }} onMouseMove={onMove} onMouseLeave={() => { hoverNode.current = null; setRects((p) => ({ ...p, hover: null })); }}>
           <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, grid: show.grid }} overlay={overlay(w / SLIDE_W)}><Slide s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} onAddText={(id, v) => editAdd(id, { text: v || undefined })} /></SlideBox>
         </div>}</Fit>
         {overrides ? <div className="ab pd3-ab" role="toolbar" aria-label="Add to this slide" onMouseDown={(e) => e.preventDefault()}>
@@ -836,7 +954,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
           <button type="button" role="tab" id="pd2-tab-design" aria-selected={tab === 'design'} aria-controls="pd2-panel" onClick={() => setTab('design')}>Design</button>
           <button type="button" role="tab" id="pd2-tab-doc" aria-selected={tab === 'doc'} aria-controls="pd2-panel" onClick={() => setTab('doc')}>Document</button>
         </div>
-        <div id="pd2-panel" role="tabpanel" aria-labelledby={`pd2-tab-${tab}`}>{tab === 'doc' ? docTab : curAdd ? addPanel : cur.kind === 'section' && dsel ? designTab : slideTab}</div>
+        <div id="pd2-panel" role="tabpanel" aria-labelledby={`pd2-tab-${tab}`}>{tab === 'doc' ? docTab : curAdd ? addPanel : fixPanel ? fixPanel : cur.kind === 'section' && dsel ? designTab : slideTab}</div>
       </aside>
     </div>
     {printing ? <div className="pd2-print" aria-hidden>{included.map((s) => <div key={s.id} className="pd2-page"><div className="pd2-page-in"><Slide s={s} ctx={ctx} /></div></div>)}</div> : null}
@@ -846,6 +964,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
 /** The header frame's selection: an auto layout of the section's label, headline and introduction, PDF only */
 const HEAD = 'pd:head';
 /** A grid area, as people read it */
+type Asset = { path: string; logo?: boolean; name?: string };
 const addName = (a: SlideAdd) => a.name || (a.kind === 'text' ? (a.text ? a.text.replace(/\s+/g, ' ').slice(0, 28) : 'Text box') : a.look?.fill?.type === 'image' ? 'Picture frame' : 'Frame');
 const areaName = (a: Area) => `cols ${a.c[0]}–${a.c[1]} · rows ${a.r[0]}–${a.r[1]}`;
 const inkOnHex = (bg: string) => (bg === '#ffffff' ? '#111111' : '#ffffff');

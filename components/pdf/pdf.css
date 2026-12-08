@@ -380,3 +380,24 @@ body.pd3-dragging, body.pd3-dragging * { cursor: grabbing !important; user-selec
 .pd3-ab { z-index: 30; }
 .pd3-ta { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; margin-bottom: 8px; }
 .pd3-addly { border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 4px; }
+
+/* Assets: the brand's logos and pictures, to drag onto a slide, into a frame or onto a fill */
+.pd3-assets { flex: 0 0 auto; border-top: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.pd3-assets.open { flex: 0 1 38%; }
+.pd3-as-h { all: unset; cursor: pointer; display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px; font: 500 11px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--mute, #666); }
+.pd3-as-h svg { transition: transform .15s; transform: rotate(-90deg); }
+.pd3-assets.open .pd3-as-h svg { transform: none; }
+.pd3-as-b { overflow: auto; padding: 0 6px 10px; min-height: 0; }
+.pd3-as-l { margin: 8px 2px 6px; font: 500 11px/1 var(--font); color: var(--mute, #666); }
+.pd3-as-g { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.pd3-as-g > button { all: unset; box-sizing: border-box; cursor: grab; aspect-ratio: 1; border-radius: 8px; background: #f3f3f3; display: grid; place-items: center; padding: 8px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
+.pd3-as-g > button.dark { background: #1f1f1f; }
+.pd3-as-g > button.pic { padding: 0; }
+.pd3-as-g > button.pic img { width: 100%; height: 100%; object-fit: cover; }
+.pd3-as-g > button img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.pd3-as-g > button:hover { box-shadow: inset 0 0 0 1.5px var(--sel); }
+.pd3-as-g > button.on { box-shadow: inset 0 0 0 2px #000; }
+.pd3-as-g > .pd3-as-up, .pd3-as-g > .pd3-as-auto { cursor: pointer; display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; font: 500 11px/1.2 var(--font); color: var(--mute, #666); }
+.pd3-dropok { box-shadow: 0 0 0 2px var(--sel) !important; }
+.pd3-rm { margin-top: 8px; }
+.pd2-lyr .ly + .ly { margin-top: 6px; }
