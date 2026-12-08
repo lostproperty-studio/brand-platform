@@ -6,6 +6,7 @@ import { blockText, frameToBlock, furnitureText, furnitureVisuals, type Block, t
 import { resolvedText } from '@/lib/kit/fromProject';
 import { readSources, resolvePage } from '@/lib/figma/sources';
 import { buildGuideFromTemplate } from '@/lib/portal/templateBuild';
+import { pagesNamedForLayouts, readTemplate } from '@/lib/figma/template';
 
 // The client-facing guidelines, rebuilt from the Figma page as responsive web content.
 // Each row of frames is a chapter; each frame becomes a block (heading, text, images, swatches, layout).
@@ -124,14 +125,17 @@ export async function buildGuide(projectId: string, mode: BuildMode = 'update', 
     await markImported(); return g;
   }
   // A file made from the studio's guidelines template is read by its layer names, not interpreted
-  if (where.template && where.page) {
+  // (only when its pages are named for the layout library's layouts; pages designed freely are read by what's on them)
+  if (where.template && where.page && pagesNamedForLayouts(await readTemplate(src.key, { assets: '', guidelines: where.page }))) {
     const g = await buildGuideFromTemplate(projectId, p as { content: unknown; brand: unknown }, { assets: '', guidelines: where.page, file: where.file }, mode, { chapters: opts.chapters, showcase: opts.showcase }, src.key);
     await markImported(); return g;
   }
-  p.figma_key = src.key; p.figma_page_id = src.page;
+  p.figma_key = src.key; p.figma_page_id = where.page || src.page;
   const fetched = await fetchPage(p.figma_key, p.figma_page_id);
   const scan = await scanFigmaPage(p.figma_key, p.figma_page_id, fetched);
-  const nodeById = new Map<string, FNode>(((fetched.root as unknown as FNode).children || []).map((n) => [n.id, n]));
+  // Pages sit at the top of the Figma page, or inside a chapter (a section, or a column frame named for the chapter)
+  const nodeById = new Map<string, FNode>();
+  for (const n of (fetched.root as unknown as FNode).children || []) { nodeById.set(n.id, n); for (const c of n.children || []) if (!nodeById.has(c.id)) nodeById.set(c.id, c); }
   const slides = scan.chapters.flatMap((c) => c.frames.map((f) => nodeById.get(f.id)).filter(Boolean) as FNode[]);
   const furniture = furnitureText(slides);
   const furnitureVis = furnitureVisuals(slides);

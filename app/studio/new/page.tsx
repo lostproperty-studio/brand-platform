@@ -15,10 +15,11 @@ import { TIERS, type Tier } from '@/lib/playbook';
 type Step = { title: string; desc: string; state: 'waiting' | 'running' | 'done' };
 type Peek = { file: string; client: string; thumbnail: string | null; lastModified: string | null; pages: { id: string; name: string; frames: number }[]; guidelines: string | null; assets: string | null };
 type Found = {
-  file?: string; page?: string; chapters?: { id: string; title: string }[]; stats?: { frames: number; texts: number; assets: number };
-  colours?: { hex: string; count: number }[]; type?: { font: string; size: number; count: number; sample?: string }[];
+  file?: string; page?: string; template?: boolean; chapters?: { id: string; title: string; pages?: number }[]; fonts?: string[];
+  named?: boolean; sections?: { chapter: string; pages: { id: string; name: string; known: boolean; thumb?: string | null }[] }[]; stats?: { frames: number; texts: number; assets: number };
+  colours?: { hex: string; count: number; name?: string; role?: string }[]; type?: { font: string; size: number; count: number; sample?: string }[];
   assets?: { id: string; name: string; w: number; h: number; url?: string | null }[]; questions?: number;
-  layouts?: { name: string; chapter: string; thumb?: string | null }[]; layoutsNamed?: boolean;
+  layouts?: { name: string; chapter: string; thumb?: string | null }[];
 };
 type Scan = { status: string; steps: Step[]; meta: Found; error?: string; figma_key: string };
 
@@ -97,7 +98,7 @@ export default function NewProject() {
   const found: Found = scan?.meta || {};
   const suggested = suggestTier(found);
   const chosenTier = tier || suggested;
-  const detected = useMemo(() => [...new Set((found.type || []).map((t) => family(t.font)))].filter(Boolean).slice(0, 3), [found.type]);
+  const detected = useMemo(() => found.fonts?.length ? found.fonts : [...new Set((found.type || []).map((t) => family(t.font)))].filter(Boolean).slice(0, 3), [found.type, found.fonts]);
   const scanSteps = scan?.steps || [];
   const scanCurrent = scan ? Math.max(scanSteps.findIndex((x) => x.state === 'running'), scanSteps.filter((x) => x.state === 'done').length) : -1;
   const scanDone = scan?.status === 'done', scanFailed = scan?.status === 'failed';
@@ -221,23 +222,31 @@ export default function NewProject() {
 
             {found.chapters ? <Found label="Chapters" icon={<Layers size={15} strokeWidth={1.75} />} title={`${found.chapters.length} chapters`}
               peek={found.chapters.slice(0, 3).map((c) => c.title).join(', ') + (found.chapters.length > 3 ? '…' : '')}>
-              <p className="mute nw-found-m">{found.stats ? `${found.stats.frames} frames · ${found.stats.texts} text layers on “${found.page}”` : ''}</p>
-              <ol className="nw-chaps">{found.chapters.map((c, i) => <li key={c.id} style={{ animationDelay: `${i * 60}ms` }}><span>{String(i + 1).padStart(2, '0')}</span>{c.title}</li>)}</ol>
+              <p className="mute nw-found-m">{found.stats ? `${found.stats.frames} pages on “${found.page}”` : ''}</p>
+              <ol className="nw-chaps">{found.chapters.map((c, i) => <li key={c.id} style={{ animationDelay: `${i * 60}ms` }}><span>{String(i + 1).padStart(2, '0')}</span>{c.title}{c.pages ? <em className="mute">{c.pages} {c.pages === 1 ? 'page' : 'pages'}</em> : null}</li>)}</ol>
             </Found> : null}
             {found.colours?.length ? <Found label="Colours" icon={<Palette size={15} strokeWidth={1.75} />} title={`${found.colours.length} colours`}
               peek={<span className="nw-mini-sw">{found.colours.slice(0, 8).map((c, i) => <i key={i} style={{ background: c.hex }} />)}</span>}>
-              <div className="nw-sw">{found.colours.map((c, i) => <span key={c.hex + i} style={{ animationDelay: `${i * 50}ms` }}><i style={{ background: c.hex }} />{c.hex.toUpperCase()}</span>)}</div>
+              <div className="nw-sw">{found.colours.map((c, i) => <span key={c.hex + i} style={{ animationDelay: `${i * 50}ms` }} title={c.role}><i style={{ background: c.hex }} />{c.name && c.name !== c.hex ? <b>{c.name}</b> : null}{c.hex.toUpperCase()}</span>)}</div>
             </Found> : null}
             {found.type?.length ? <Found label="Type" icon={<Type size={15} strokeWidth={1.75} />} title={`${detected.length} ${detected.length === 1 ? 'typeface' : 'typefaces'}`} peek={detected.join(', ')}>
-              <div className="nw-type">{detected.map((f) => { const sizes = [...new Set((found.type || []).filter((t) => family(t.font) === f).map((t) => Math.round(t.size)))].sort((a, b) => b - a); return <div key={f}><span className="nw-aa" style={{ fontFamily: `"${f}", var(--font)` }}>Aa</span><span><b>{f}</b><span className="mute">{sizes.slice(0, 6).join(' · ')} px</span></span></div>; })}</div>
+              <div className="nw-type">{detected.map((f) => { const sizes = [...new Set((found.type || []).filter((t) => family(t.font) === f).map((t) => Math.round(t.size)))].sort((a, b) => b - a); return <div key={f}><span className="nw-aa" style={{ fontFamily: `"${f}", var(--font)` }}>Aa</span><span><b>{f}</b>{sizes.length ? <span className="mute">{sizes.slice(0, 6).join(' · ')} px</span> : null}</span></div>; })}</div>
             </Found> : null}
             {found.assets?.length ? <Found label="Logos and assets" icon={<ImageIcon size={15} strokeWidth={1.75} />} title={`${found.stats?.assets || found.assets.length} logos and assets`}
               peek={<span className="nw-mini-th">{found.assets.slice(0, 4).map((a) => a.url ? <img key={a.id} src={a.url} alt="" /> : null)}</span>}>
               <div className="nw-assets">{found.assets.map((a, i) => <figure key={a.id} style={{ animationDelay: `${i * 60}ms` }}>{a.url ? <img src={a.url} alt="" /> : <span />}<figcaption title={a.name}>{a.name}</figcaption></figure>)}</div>
             </Found> : null}
-            {found.layouts?.length ? <Found label="Section layouts" icon={<LayoutTemplate size={15} strokeWidth={1.75} />} title={`${found.layouts.length} section layouts`}
+            {found.sections?.length ? (() => { const all = found.sections.flatMap((x) => x.pages); const known = all.filter((x) => x.known).length; return <Found label="Section layouts" icon={<LayoutTemplate size={15} strokeWidth={1.75} />} title={found.named ? `${known} of ${all.length} pages matched to section layouts` : `${all.length} pages to rebuild as sections`}
+              peek={<span className="nw-mini-th wide">{all.filter((x) => x.thumb).slice(0, 3).map((x) => <img key={x.id} src={x.thumb!} alt="" />)}</span>}>
+              <p className="mute nw-found-m">{found.named ? <>Each page in a chapter column becomes a section in that chapter, laid out like the template layout it’s named after, with its pictures and frames brought in.{known < all.length ? ' Pages named for something else aren’t brought in: rename them to a layout from the layout library.' : ''}</> : 'Each page in a chapter column becomes a section in that chapter, rebuilt from what’s on it: its words, pictures and frames, with the page itself kept alongside for reference.'}</p>
+              {found.sections.map((x) => <div key={x.chapter} className="nw-sec">
+                <p className="nw-sec-h">{x.chapter}<span className="mute">{x.pages.length} {x.pages.length === 1 ? 'page' : 'pages'}</span></p>
+                <div className="nw-sec-row">{x.pages.map((pg, i) => <figure key={pg.id} className={pg.known ? '' : 'off'} style={{ animationDelay: `${i * 50}ms` }}>{pg.thumb ? <img src={pg.thumb} alt="" /> : <span />}<figcaption title={pg.name}>{pg.known ? pg.name : `${pg.name} · not a layout`}</figcaption></figure>)}</div>
+              </div>)}
+            </Found>; })() : null}
+            {!found.sections?.length && found.layouts?.length ? <Found label="Section layouts" icon={<LayoutTemplate size={15} strokeWidth={1.75} />} title={`${found.layouts.length} section layouts`}
               peek={<span className="nw-mini-th wide">{found.layouts.slice(0, 3).map((l, i) => l.thumb ? <img key={i} src={l.thumb} alt="" /> : null)}</span>}>
-              <p className="mute nw-found-m">{found.layoutsNamed ? 'The layouts from the studio template this file uses. Each becomes a section in the online guidelines.' : 'A typical page from each chapter. The online guidelines lay each chapter out like this.'}</p>
+              <p className="mute nw-found-m">A typical page from each chapter. This file isn’t made from the studio template, so its pages are read as text and pictures rather than rebuilt layout by layout.</p>
               <div className="nw-layouts">{found.layouts.map((l, i) => <figure key={i} style={{ animationDelay: `${i * 70}ms` }}>{l.thumb ? <img src={l.thumb} alt="" /> : <span />}<figcaption><span>{l.name}</span><span className="mute">{l.chapter}</span></figcaption></figure>)}</div>
             </Found> : null}
             {scanId && !scanDone && !scanFailed && scanCurrent >= 4 ? <section className="nw-card nw-think nw-in" aria-live="polite"><Sparkles size={15} strokeWidth={1.75} aria-hidden /><span>Claude is reading the guidelines and drafting rules and questions{line || brief ? ', with what you told it about the brand' : ''}…</span></section> : null}
