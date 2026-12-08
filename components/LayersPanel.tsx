@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, RectangleHorizontal, Columns3, Eye, EyeOff, Frame, GalleryHorizontal, Heading, Image as ImageIcon, LayoutGrid, LayoutPanelTop, MoveVertical, Rows3, Shapes, Tag, Type } from 'lucide-react';
+import { ChevronRight, RectangleHorizontal, Columns3, Eye, EyeOff, Frame, GalleryHorizontal, Image as ImageIcon, LayoutGrid, LayoutPanelTop, MoveVertical, Rows3, Shapes, Type } from 'lucide-react';
 import { itemEls, type BlockItem, type ItemEl } from '@/lib/figma/blocks';
+import { kidsOf } from '@/lib/frames';
 import type { Block } from '@/lib/portal/guide';
 import { CHAPTER, type Sel } from '@/components/GuideDock';
 import { nodeFor } from '@/components/Collab';
@@ -12,23 +13,28 @@ import { nodeFor } from '@/components/Collab';
 
 export type LayerAt = { i: number; el?: string };
 export type LayerDrop = LayerAt & { pos: 'before' | 'after' | 'inside' };
+/** A line in the layers' right-click menu (null: a divider) */
+export type MenuEntry = { label: string; keys?: string; run: () => void; off?: boolean } | null;
 const I = { size: 14, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
 const clip = (s: string, n = 32) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 export const elName = (e: ItemEl) => e.name || (e.kind === 'frame' ? (e.look?.fill?.type === 'image' ? (e.look.fill.media?.video ? 'Video' : 'Image') : 'Frame')
-  : e.kind === 'image' ? 'Image' : e.kind === 'icon' ? (e.icon?.name || 'Icon').replace(/-/g, ' ') : e.kind === 'spacer' ? `Spacer · ${e.size ?? 32}px` : e.kind === 'button' ? `Button · ${clip(e.text || '')}` : clip(e.text || (e.kind === 'label' ? 'Label' : e.kind === 'heading' ? 'Headline' : 'Text')));
+  : e.kind === 'image' ? 'Image' : e.kind === 'icon' ? (e.icon?.name || 'Icon').replace(/-/g, ' ') : e.kind === 'spacer' ? `Spacer · ${e.size ?? 32}px` : e.kind === 'button' ? `Button · ${clip(e.text || '')}` : clip(e.text || 'Text'));
 export const itemName = (it: BlockItem, i: number) => it.name || clip(it.label || it.heading || itemEls(it).find((e) => (e.kind === 'label' || e.kind === 'heading') && e.text)?.text || '', 28) || `Frame ${i + 1}`;
-const elIcon = (e: ItemEl) => e.kind === 'button' ? <RectangleHorizontal {...I} /> : e.kind === 'frame' ? (e.look?.fill?.type === 'image' ? <ImageIcon {...I} /> : <Frame {...I} />) : e.kind === 'image' ? <ImageIcon {...I} /> : e.kind === 'icon' ? <Shapes {...I} /> : e.kind === 'spacer' ? <MoveVertical {...I} /> : e.kind === 'label' ? <Tag {...I} /> : e.kind === 'heading' ? <Heading {...I} /> : <Type {...I} />;
+const elIcon = (e: ItemEl) => e.kind === 'button' ? <RectangleHorizontal {...I} /> : e.kind === 'frame' ? (e.look?.fill?.type === 'image' ? <ImageIcon {...I} /> : <Frame {...I} />) : e.kind === 'image' ? <ImageIcon {...I} /> : e.kind === 'icon' ? <Shapes {...I} /> : e.kind === 'spacer' ? <MoveVertical {...I} /> : <Type {...I} />;
 const key = (s: Sel) => `${s.block}|${s.item ?? ''}|${s.el ?? ''}`;
 
-export function LayersPanel({ block, title, sel, multi, select, hide, rename, move, reorder, slide }: {
+export function LayersPanel({ block, title, sel, multi, select, hide, rename, move, reorder, slide, menu }: {
   block?: Block; title: string; sel: Sel | null; multi: Sel[];
   /** In the PDF: the slide as the root layer, and the section's header texts grouped in their own auto layout frame */
   slide?: { name: string; on: boolean; select: () => void; head?: { el: string; fields: ('eyebrow' | 'heading' | 'body')[] } };
   select: (s: Sel, shift: boolean) => void; hide: (at: LayerAt, hidden: boolean) => void; rename: (at: LayerAt, name: string) => void; move: (from: LayerAt, to: LayerDrop) => void;
   /** The section's own layers (headline, text, pictures, frames) dragged into a new order */
   reorder?: (order: string[]) => void;
+  /** The right-click menu for the selection (Rename and Show/Hide are added here) */
+  menu?: () => MenuEntry[];
 }) {
+  const [ctx, setCtx] = useState<{ x: number; y: number; k: string; at?: LayerAt; hidden?: boolean } | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const [drag, setDrag] = useState<LayerAt | null>(null);
@@ -59,20 +65,21 @@ export function LayersPanel({ block, title, sel, multi, select, hide, rename, mo
     next.splice(pos === 'after' ? at + 1 : at, 0, from);
     if (next.join() !== seq.join()) reorder(next);
   };
-  const row = (o: { k: string; s: Sel; depth: number; icon: React.ReactNode; name: string; hidden?: boolean; at?: LayerAt; kids?: boolean; openKey?: string; drop?: 'item' | 'el' | 'part' }) => {
+  const row = (o: { k: string; s: Sel; depth: number; icon: React.ReactNode; name: string; hidden?: boolean; at?: LayerAt; kids?: boolean; openKey?: string; drop?: 'item' | 'el' | 'part' | 'frame'; shut?: boolean }) => {
     const on = o.k === 'slide' ? !!slide?.on : picked.has(key(o.s));
-    const dropAt = (e: React.DragEvent): LayerDrop['pos'] => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); const y = (e.clientY - r.top) / r.height; return o.drop === 'item' && drag?.el !== undefined ? (y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'inside') : y < 0.5 ? 'before' : 'after'; };
+    const dropAt = (e: React.DragEvent): LayerDrop['pos'] => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); const y = (e.clientY - r.top) / r.height; return (o.drop === 'item' || o.drop === 'frame') && drag?.el !== undefined ? (y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'inside') : y < 0.5 ? 'before' : 'after'; };
     const canDrop = !!drag && !!o.at && (drag.i < 0 ? o.drop === 'part' && drag.el !== o.at.el : o.drop !== 'part' && (drag.el === undefined ? o.drop === 'item' : true) && !(drag.i === o.at.i && drag.el === o.at.el));
-    return <div key={o.k} role="treeitem" aria-selected={on} aria-expanded={o.kids ? (o.openKey === '__group' ? open.__group !== false : !!open[o.openKey!]) : undefined}
+    return <div key={o.k} role="treeitem" aria-selected={on} aria-expanded={o.kids ? isOpen(o) : undefined}
       className={'ly-row' + (on ? ' on' : '') + (o.hidden ? ' off' : '') + (over?.k === o.k ? ' ov-' + over.pos : '')} style={{ paddingLeft: 6 + o.depth * 14 }}
       draggable={!!o.at && editing !== o.k} onDragStart={(e) => { if (!o.at) return; e.dataTransfer.effectAllowed = 'move'; setDrag(o.at); }} onDragEnd={() => { setDrag(null); setOver(null); }}
       onDragOver={(e) => { if (!canDrop) return; e.preventDefault(); const pos = dropAt(e); if (over?.k !== o.k || over.pos !== pos) setOver({ k: o.k, pos }); }}
       onDragLeave={() => { if (over?.k === o.k) setOver(null); }}
       onDrop={(e) => { e.preventDefault(); if (drag && o.at && canDrop) { if (drag.i < 0) movePart(drag.el!, o.at.el!, dropAt(e)); else move(drag, { ...o.at, pos: dropAt(e) }); } setDrag(null); setOver(null); }}
       onMouseEnter={() => hover(o.s)} onMouseLeave={() => hover(null)}
+      onContextMenu={(e) => { if (!menu || o.k === 'slide') return; e.preventDefault(); if (!on) select(o.s, false); setCtx({ x: e.clientX, y: e.clientY, k: o.k, at: o.at, hidden: o.hidden }); }}
       onClick={(e) => { if (editing === o.k) return; if (o.k === 'slide') { slide?.select(); return; } select(o.s, e.shiftKey); nodeFor(o.s)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }}
       onDoubleClick={() => { if (o.at && o.at.i >= 0) setEditing(o.k); }}>
-      {o.kids ? <button type="button" className={'ly-tw' + ((o.openKey === '__group' ? open.__group !== false : open[o.openKey!]) ? ' open' : '')} onClick={(e) => { e.stopPropagation(); setOpen((x) => ({ ...x, [o.openKey!]: o.openKey === '__group' ? x.__group === false : !x[o.openKey!] })); }} aria-label="Expand or collapse"><ChevronRight size={12} strokeWidth={2} aria-hidden /></button> : <span className="ly-tw" />}
+      {o.kids ? <button type="button" className={'ly-tw' + (isOpen(o) ? ' open' : '')} onClick={(e) => { e.stopPropagation(); const now = isOpen(o); setOpen((x) => ({ ...x, [o.openKey!]: !now })); }} aria-label="Expand or collapse"><ChevronRight size={12} strokeWidth={2} aria-hidden /></button> : <span className="ly-tw" />}
       <span className="ly-ic">{o.icon}</span>
       {editing === o.k ? <input className="ly-in" autoFocus defaultValue={o.name} onClick={(e) => e.stopPropagation()} onFocus={(e) => e.target.select()}
         onBlur={(e) => { rename(o.at!, e.target.value.trim()); setEditing(null); }} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setEditing(null); }} />
@@ -82,6 +89,8 @@ export function LayersPanel({ block, title, sel, multi, select, hide, rename, mo
   };
 
   const rows: React.ReactNode[] = [];
+  // Frames inside frames start open; the section's frames start closed
+  function isOpen(o: { openKey?: string; shut?: boolean }) { const v = open[o.openKey!]; return o.openKey === '__group' || !o.shut ? v !== false : !!v; }
   // In the PDF the slide is the root, with the header (an auto layout of its texts) and the content frame in it
   const o0 = slide ? 1 : 0;
   const inHead = new Set(slide?.head?.fields || []);
@@ -89,8 +98,8 @@ export function LayersPanel({ block, title, sel, multi, select, hide, rename, mo
     rows.push(row({ k: 'slide', s: { block: '__slide' }, depth: 0, icon: <RectangleHorizontal {...I} />, name: slide.name }));
     if (slide.head) {
       rows.push(row({ k: 'head', s: { block: b.id, el: slide.head.el }, depth: 1, icon: <Rows3 {...I} />, name: 'Header · auto layout' }));
-      if (b.eyebrow && inHead.has('eyebrow')) rows.push(row({ k: 'eb', s: { block: b.id, el: 'eyebrow' }, depth: 2, icon: <Tag {...I} />, name: clip(b.eyebrow) }));
-      if (b.heading && inHead.has('heading')) rows.push(row({ k: 'hd', s: { block: b.id, el: 'heading' }, depth: 2, icon: <Heading {...I} />, name: clip(b.heading) }));
+      if (b.eyebrow && inHead.has('eyebrow')) rows.push(row({ k: 'eb', s: { block: b.id, el: 'eyebrow' }, depth: 2, icon: <Type {...I} />, name: clip(b.eyebrow) }));
+      if (b.heading && inHead.has('heading')) rows.push(row({ k: 'hd', s: { block: b.id, el: 'heading' }, depth: 2, icon: <Type {...I} />, name: clip(b.heading) }));
       if (b.body && inHead.has('body')) rows.push(row({ k: 'bd', s: { block: b.id, el: 'body' }, depth: 2, icon: <Type {...I} />, name: clip(b.body) }));
     }
   }
@@ -100,11 +109,11 @@ export function LayersPanel({ block, title, sel, multi, select, hide, rename, mo
   const grouped = (p: string) => (b.groups || []).find((g) => g.parts.includes(p) && g.parts.length > 1);
   const textRows = (d: number, p: string, own: boolean) => {
     const m = own ? P(p) : {};
-    if (p === 'head' && b.eyebrow && !inHead.has('eyebrow')) rows.push(row({ k: 'eb', s: { block: b.id, el: 'eyebrow' }, depth: d, icon: <Tag {...I} />, name: clip(b.eyebrow), ...m }));
-    if (p === 'head' && b.heading && !inHead.has('heading')) rows.push(row({ k: 'hd', s: { block: b.id, el: 'heading' }, depth: d, icon: <Heading {...I} />, name: clip(b.heading), ...m }));
+    if (p === 'head' && b.eyebrow && !inHead.has('eyebrow')) rows.push(row({ k: 'eb', s: { block: b.id, el: 'eyebrow' }, depth: d, icon: <Type {...I} />, name: clip(b.eyebrow), ...m }));
+    if (p === 'head' && b.heading && !inHead.has('heading')) rows.push(row({ k: 'hd', s: { block: b.id, el: 'heading' }, depth: d, icon: <Type {...I} />, name: clip(b.heading), ...m }));
     if (p === 'body' && b.body && !inHead.has('body')) rows.push(row({ k: 'bd', s: { block: b.id, el: 'body' }, depth: d, icon: <Type {...I} />, name: clip(b.body), ...m }));
     const x = p.startsWith('x-') ? (b.extras || []).find((y) => 'x-' + y.id === p) : undefined;
-    if (x) rows.push(row({ k: 'x' + x.id, s: { block: b.id, el: p }, depth: d, icon: x.kind === 'button' ? <RectangleHorizontal {...I} /> : x.kind === 'heading' ? <Heading {...I} /> : <Type {...I} />, name: clip(x.text || 'Text'), ...m }));
+    if (x) rows.push(row({ k: 'x' + x.id, s: { block: b.id, el: p }, depth: d, icon: x.kind === 'button' ? <RectangleHorizontal {...I} /> : <Type {...I} />, name: clip(x.text || 'Text'), ...m }));
   };
   // The frames sit inside their auto layout (or grid, or carousel), which can be selected on its own
   const group = ['columns', 'grid', 'carousel'].includes(b.kind) && items.length > 0;
@@ -133,8 +142,14 @@ export function LayersPanel({ block, title, sel, multi, select, hide, rename, mo
       if (!group || groupOpen) items.forEach((it, i) => {
         const els = itemEls(it);
         const d = (group ? 1 : 0) + o0;
-        rows.push(row({ k: 'i' + it.id, s: { block: b.id, item: i }, depth: 1 + d, icon: <Frame {...I} />, name: itemName(it, i), hidden: it.hidden, at: { i }, kids: els.length > 0, openKey: it.id, drop: 'item' }));
-        if (open[it.id]) els.forEach((e) => rows.push(row({ k: 'e' + it.id + e.id, s: { block: b.id, item: i, el: `${it.id}.${e.id}` }, depth: 2 + d, icon: elIcon(e), name: elName(e), hidden: e.hidden, at: { i, el: e.id }, drop: 'el' })));
+        rows.push(row({ k: 'i' + it.id, s: { block: b.id, item: i }, depth: 1 + d, icon: <Frame {...I} />, name: itemName(it, i), hidden: it.hidden, at: { i }, kids: els.length > 0, openKey: it.id, drop: 'item', shut: true }));
+        // What's in the frame, and in each frame inside it
+        const walk = (list: ItemEl[], depth: number) => list.forEach((e) => {
+          const inner = e.kind === 'frame' ? kidsOf(els, e.id) : []; const ok = it.id + '/' + e.id;
+          rows.push(row({ k: 'e' + it.id + e.id, s: { block: b.id, item: i, el: `${it.id}.${e.id}` }, depth, icon: inner.length ? <Frame {...I} /> : elIcon(e), name: elName(e), hidden: e.hidden, at: { i, el: e.id }, drop: e.kind === 'frame' ? 'frame' : 'el', kids: inner.length > 0, openKey: ok }));
+          if (inner.length && open[ok] !== false) walk(inner, depth + 1);
+        });
+        if (open[it.id]) walk(kidsOf(els), 2 + d);
       });
       continue;
     }
@@ -143,7 +158,21 @@ export function LayersPanel({ block, title, sel, multi, select, hide, rename, mo
   return <section className="ly" aria-label="Layers">
     <p className="ly-h">Layers</p>
     <div className="ly-list" role="tree" ref={list} onMouseLeave={() => hover(null)}>{rows}</div>
+    {ctx && menu ? <LayerMenu x={ctx.x} y={ctx.y} entries={[...menu(), ...(ctx.at && ctx.at.i >= 0 ? [null, { label: 'Rename', run: () => setEditing(ctx.k) }, { label: ctx.hidden ? 'Show' : 'Hide', keys: '⇧⌘H', run: () => hide(ctx.at!, !ctx.hidden) }] : [])]} onClose={() => setCtx(null)} /> : null}
   </section>;
 }
 
 export const isChapterSel = (s: Sel | null) => s?.block === CHAPTER;
+
+/** A right-click menu (the layers' or the page's), closed by a click elsewhere, Esc or scrolling */
+export function LayerMenu({ x, y, entries: all, onClose }: { x: number; y: number; entries: MenuEntry[]; onClose: () => void }) {
+  useEffect(() => {
+    const close = (e: Event) => { if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Escape') return; if (e.type === 'mousedown' && (e.target as HTMLElement).closest('.ly-menu')) return; onClose(); };
+    window.addEventListener('mousedown', close, true); window.addEventListener('keydown', close, true); window.addEventListener('scroll', close, true); window.addEventListener('blur', close);
+    return () => { window.removeEventListener('mousedown', close, true); window.removeEventListener('keydown', close, true); window.removeEventListener('scroll', close, true); window.removeEventListener('blur', close); };
+  }, [onClose]);
+  const entries = all.filter((e, k, l) => e || (k > 0 && l[k - 1] && k < l.length - 1));
+  return <div className="ly-menu" role="menu" style={{ left: Math.min(x, window.innerWidth - 240), top: Math.max(8, Math.min(y, window.innerHeight - entries.length * 30 - 16)) }} onContextMenu={(e) => e.preventDefault()}>
+    {entries.map((e, k) => (e ? <button key={k} type="button" role="menuitem" disabled={e.off} onClick={() => { onClose(); e.run(); }}><span>{e.label}</span>{e.keys ? <kbd>{e.keys}</kbd> : null}</button> : <hr key={k} />))}
+  </div>;
+}

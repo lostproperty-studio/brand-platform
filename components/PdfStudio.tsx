@@ -12,7 +12,9 @@ import { Slide, SlideBox, type SlideCtx, type SlideInfo } from '@/components/pdf
 import { Focus, I, Num, Pics, Row, Seg, SpanPick, Swatches } from '@/components/pdf/controls';
 import { DpHead, DpPx, DpRow, DpSec, DpSeg, Inspector } from '@/components/GuideInspector';
 import type { Sel, ToolbarFont } from '@/components/GuideDock';
-import { LayersPanel } from '@/components/LayersPanel';
+import { editorOwnsUndo } from '@/lib/editorUndo';
+import { LayersPanel, type MenuEntry } from '@/components/LayersPanel';
+import { isAuto } from '@/lib/frames';
 import { FillPicker } from '@/components/FillPicker';
 import type { FrameLook } from '@/lib/figma/blocks';
 import '@/components/pdf/pdf.css';
@@ -164,6 +166,35 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       setDsel({ block: shown.id, item: i }); return;
     }
     editBlock(shown.id, { items: items.filter((x) => x.id !== it.id) }); setDsel({ block: shown.id });
+  };
+
+  /** Auto layout on or off for the selected frame (⇧A, ⌥⇧A). Putting several things in a new frame changes the
+   *  guidelines, so that's done there. */
+  const autoOf = () => {
+    if (!shown || !dsel || dsel.item === undefined || multi.length > 1) return null;
+    const items = shown.items || [], i = dsel.item, it = items[i]; if (!it) return null;
+    const eid = dsel.el?.includes('.') ? dsel.el.split('.')[1] : undefined; const fe = eid ? it.els?.find((x) => x.id === eid && x.kind === 'frame') : undefined;
+    if (eid && !fe) return null;
+    const on = fe ? isAuto(fe.look, fe.look?.align) : isAuto(it.look, it.align || shown.boxAlign);
+    const set = (v: boolean) => editBlock(shown.id, { items: items.map((x, n) => (n !== i ? x : fe ? { ...x, els: (x.els || []).map((y) => (y.id === fe.id ? { ...y, look: { ...(y.look || {}), auto: v } } : y)) } : { ...x, look: { ...(x.look || {}), auto: v } })) });
+    return { on, set };
+  };
+  function pdfAuto(on: boolean) {
+    const a = autoOf();
+    if (!a) { setMsg(multi.length > 1 ? 'Putting several things in a new frame changes the guidelines, so do it there.' : 'Select a frame to give it auto layout.'); return; }
+    if (a.on !== on) a.set(on);
+  }
+  const pdfMenu = (): MenuEntry[] => {
+    const a = autoOf(); const texts = (multi.length ? multi : dsel ? [dsel] : []).filter((x) => x.el && textPart(x.el));
+    const grp = shown && dsel?.el ? (dsel.el.startsWith('grp:') ? dsel.el.slice(4) : groupOf(shown, textPart(dsel.el))?.id) : undefined;
+    return [
+      a?.on ? { label: 'Remove auto layout', keys: '⌥⇧A', run: () => pdfAuto(false) } : { label: 'Add auto layout', keys: '⇧A', run: () => pdfAuto(true), off: !a },
+      null,
+      { label: 'Group texts', keys: '⌘G', run: () => { if (!shown) return; const r = groupTexts(shown, texts.map((x) => x.el!)); if (r) { editBlock(shown.id, { groups: r.groups }); setMulti([]); setDsel({ block: shown.id, el: 'grp:' + r.id }); } }, off: texts.length < 2 },
+      { label: 'Ungroup', keys: '⇧⌘G', run: () => { if (shown && grp) { editBlock(shown.id, { groups: ungroupTexts(shown, grp) }); setDsel({ block: shown.id }); } }, off: !grp },
+      null,
+      { label: 'Leave out of the PDF', keys: '⌫', run: () => hideSel(), off: !dsel || (dsel.item === undefined && !dsel.el) }
+    ];
   };
 
   async function upload(f: File): Promise<string | null> {
@@ -421,7 +452,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       const typing = t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
       const cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       if (keysOpen && e.key === 'Escape') { setKeysOpen(false); return; }
-      if (cmd && !typing && (k === 'z' || k === 'y')) { e.preventDefault(); step(k === 'z' && !e.shiftKey ? 'undo' : 'redo'); return; }
+      if (cmd && !e.altKey && (!typing || editorOwnsUndo(t)) && (k === 'z' || k === 'y')) { e.preventDefault(); step(k === 'z' && !e.shiftKey ? 'undo' : 'redo'); return; }
       if (typing || (t.closest('.pd2-film') && e.key.startsWith('Arrow'))) return;
       if (e.key === '?') { setKeysOpen((o) => !o); return; }
       if (cmd && e.shiftKey && k === 'h' && skipKey) { e.preventDefault(); toggleSkip(skipKey); return; }
@@ -444,6 +475,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         if (r) { editBlock(shown.id, { groups: r.groups }); setMulti([]); setDsel({ block: shown.id, el: 'grp:' + r.id }); } else setMsg('Shift-click two or more texts in the content, then ⌘G to group them.');
         return;
       }
+      if (!cmd && e.shiftKey && e.code === 'KeyA') { e.preventDefault(); pdfAuto(!e.altKey); return; }
       if (e.key === 'Escape' && multi.length) { setMulti([]); return; }
       if (e.key === 'Escape' || (e.key === 'Enter' && e.shiftKey)) { e.preventDefault(); setDsel(parentOf(dsel)); setTab('design'); return; }
       if (e.key === 'Enter' && !cmd) { const c = childOf(dsel); if (c) { e.preventDefault(); setDsel(c); setTab('design'); } return; }
@@ -522,7 +554,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const chEntry = (e: (typeof entries)[number]) => <li key={e.id}><span><i aria-hidden />{e.group !== 'Section' && e.group !== 'Text' ? <b>{e.group} · </b> : null}{e.label}</span><button type="button" className="pd2-reset" onClick={() => dropEntry(e.id)} aria-label={`Reset ${e.label.toLowerCase()} to the guidelines`} title="Back to the guidelines"><RotateCcw {...I} size={13} /></button></li>;
   const layersEl = !shown || !curCh || !master ? <p className="pd2-note" style={{ padding: '4px 10px' }}><b className="pd2-lh" style={{ display: 'block', padding: '4px 0' }}>Layers</b>Click the words on title slides and dividers to change them; select the slide for its fill. Turn on Allow overrides to add text boxes and frames.</p> : <div className="pd3-layers"><LayersPanel block={shown} title={`Content · ${crumbs[0]?.label || 'Section'}`} sel={dsel} multi={multi} select={(s0, shift) => { if (shift && s0.el && textPart(s0.el) && dsel?.el && textPart(dsel.el)) { const base = multi.length ? multi : [dsel]; setMulti(base.some((x) => x.el === s0.el) ? base.filter((x) => x.el !== s0.el) : [...base, s0]); } else setMulti([]); setDsel(s0); setTab('design'); }}
       slide={{ name: `Slide ${cur.page || ''}`.trim(), on: !dsel && !xsel, select: () => { setDsel(null); setXsel(null); setTab('design'); }, head: hasHeadFrame ? { el: HEAD, fields: (['eyebrow', 'heading', 'body'] as const).filter((f) => headFields[f]) } : undefined }}       hide={(at, hidden) => { if (!hidden) return; const it = shown.items?.[at.i]; hideSel(at.el && it ? { block: shown.id, item: at.i, el: `${it.id}.${at.el}` } : { block: shown.id, item: at.i }); }}       rename={() => setMsg('Layer names come from the guidelines. Rename them there.')}       move={(from, to) => { if (from.el !== undefined || to.el !== undefined || to.pos === 'inside') { setMsg('Moving things between frames changes the guidelines, so do it there.'); return; } const l = [...(shown.items || [])]; const [x] = l.splice(from.i, 1); const at = Math.max(0, Math.min(l.length, to.i - (from.i < to.i ? 1 : 0) + (to.pos === 'after' ? 1 : 0))); l.splice(at, 0, x); editBlock(shown.id, { items: l }); setDsel({ block: shown.id, item: at }); }}
-      reorder={(order) => editBlock(shown.id, { order })} /></div>;
+      reorder={(order) => editBlock(shown.id, { order })} menu={pdfMenu} /></div>;
   // ---------- A frame placed on the grid: its columns and rows, as numbers, with its size in pixels
   const gridPlace = (which: 'head' | 'body') => { const a = which === 'head' ? spec.headArea : spec.bodyArea; if (!a) return null;
     return areaSec(a, (n) => setPlace(which, n), ov.place?.[which] ? () => setPlace(which, undefined) : undefined); };
@@ -897,7 +929,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     {addPlace(z)}{fixSel}
     {linkChip}
   </div>; };
-  const keysList: [string, string][] = [['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['T  F', 'Add a text box or frame (with Allow overrides on)'], ['⌘D', 'Duplicate what you added'], ['Esc', 'Select the frame around'], ['Enter', 'Select inside'], ['← → ↑ ↓', 'Move the header or content frame on the grid'], ['⇧ + arrows', 'Resize it a column or row'], ['⇧ click', 'Add a text to the selection'], ['⌘G  ⇧⌘G', 'Group the selected texts in an auto layout, or ungroup'], ['⌫', 'Leave the selection out of the PDF'], ['⌘[  ⌘]', 'Move a frame earlier or later'], ['⇧⌘H', 'Leave this slide out'], ['?', 'These shortcuts']];
+  const keysList: [string, string][] = [['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo'], ['T  F', 'Add a text box or frame (with Allow overrides on)'], ['⌘D', 'Duplicate what you added'], ['Esc', 'Select the frame around'], ['Enter', 'Select inside'], ['← → ↑ ↓', 'Move the header or content frame on the grid'], ['⇧ + arrows', 'Resize it a column or row'], ['⇧ click', 'Add a text to the selection'], ['⇧A  ⌥⇧A', 'Auto layout on or off for the selected frame'], ['⌘G  ⇧⌘G', 'Group the selected texts in an auto layout, or ungroup'], ['Right-click a layer', 'More options'], ['⌫', 'Leave the selection out of the PDF'], ['⌘[  ⌘]', 'Move a frame earlier or later'], ['⇧⌘H', 'Leave this slide out'], ['?', 'These shortcuts']];
 
   return <div className="pd2-root">
     <style dangerouslySetInnerHTML={{ __html: fontCss + '\n' + typeCss + '\n' + guideCss }} />

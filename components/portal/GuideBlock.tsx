@@ -4,6 +4,7 @@ import { scaledTextProps } from '@/lib/textStyle';
 import { fillMedia, type FrameLook } from '@/lib/figma/blocks';
 import { spaceRule } from '@/lib/guideSystem';
 import { Carousel } from '@/components/portal/Carousel';
+import { isAuto, kidsOf } from '@/lib/frames';
 
 // Renders one guideline section as responsive web content. Used by the client portal, and by the studio's visual
 // editor, which passes `edit` so the same layout becomes editable in place.
@@ -86,11 +87,14 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     // A box with its own list of elements, in the order they were placed
   const CLS: Record<ItemEl['kind'], string> = { label: 'gi-label', heading: 'gi-h', text: 'gi-body', image: 'gi-media', spacer: '', frame: 'gi-frame', icon: 'gi-icon', button: 'gi-btn' };
   const CARD_CLS: Record<ItemEl['kind'], string> = { label: 'gc-label', heading: 'gc-h', text: 'gc-body', image: 'gc-cardimg', spacer: '', frame: 'gi-frame', icon: 'gi-icon', button: 'gi-btn' };
-  const elsOf = (i: number, it: BlockItem, card = false) => { const els = (it.els || []).filter((e) => edit || !e.hidden); const push = els.findIndex((e) => e.kind === 'heading' || e.kind === 'text'); const pushOk = push > 0 && els.slice(0, push).every((e) => e.kind === 'label' || e.kind === 'image') && !els.some((e) => e.kind === 'spacer'); return els.map((e, k) => {
+  const elsOf = (i: number, it: BlockItem, card = false) => { const all = (it.els || []).filter((e) => edit || !e.hidden); return list(i, it, all, kidsOf(all), card, true); };
+  // A frame's elements, and inside a frame inside it, that frame's own (each frame lays out what's directly in it)
+  const list = (i: number, it: BlockItem, all: ItemEl[], els: ItemEl[], card: boolean, top: boolean): React.ReactNode[] => { const push = top ? els.findIndex((e) => e.kind === 'heading' || e.kind === 'text') : -1; const pushOk = push > 0 && els.slice(0, push).every((e) => e.kind === 'label' || e.kind === 'image') && !els.some((e) => e.kind === 'spacer'); return els.map((e, k) => {
     const cls = (k === push && pushOk ? 'gi-push ' : '') + 'gi-el';
     if (e.kind === 'spacer') return <div key={e.id} data-el={e.id} data-spacer="" className={'gi-el gi-spacer' + (edit ? ' ed-spacer' : '')} style={{ height: b.dw ? px(e.size ?? 32) : e.size ?? 32 }}>{edit?.grip ? edit.grip(i, e.id) : null}{edit ? <span>Spacer · {e.size ?? 32}px</span> : null}</div>;
     if (e.kind === 'icon') { const key = `${it.id}.${e.id}`; const sz = e.size ?? 32; return <div key={e.id} data-el={e.id} className={cls + ' gi-icon-el'}>{edit?.grip ? edit.grip(i, e.id) : null}<span className={'gi-icon' + (edit?.isSel?.(key) ? ' on' : '')} style={{ width: sz, height: sz, color: e.colour }} role="img" aria-label={e.icon?.name || 'Icon'} onMouseDown={edit?.selectEl ? (ev) => { ev.stopPropagation(); edit.selectEl!(i, key); } : undefined} dangerouslySetInnerHTML={{ __html: e.icon?.svg || '' }} /></div>; }
-    if (e.kind === 'frame' || (e.kind === 'image' && e.look)) { const key = `${it.id}.${e.id}`; return <div key={e.id} data-el={e.id} className={cls + ' gi-frame-el' + (e.look?.sh === 'fill' && !(e.look.ratio && e.look.ratio !== 'auto') ? ' grow' : ' locked') + (e.look?.swPct ? ' pct' : e.look?.sw === 'hug' || typeof e.look?.sw === 'number' ? ' hug' : '')}>{edit?.grip ? edit.grip(i, e.id) : null}<Frame look={e.look} media={e.kind === 'image' ? e.media : undefined} urls={urls} on={edit?.isSel?.(key)} onPick={edit?.selectEl ? () => edit.selectEl!(i, key) : undefined} empty={!!edit} onSize={edit?.sizeEl ? (side, ev) => edit.sizeEl!(i, e.id, side, ev) : undefined} /></div>; }
+    if (e.kind === 'frame' || (e.kind === 'image' && e.look)) { const key = `${it.id}.${e.id}`; const inner = e.kind === 'frame' ? kidsOf(all, e.id) : []; return <div key={e.id} data-el={e.id} className={cls + ' gi-frame-el' + (inner.length ? ' holds' : '') + (e.look?.sh === 'fill' && !(e.look.ratio && e.look.ratio !== 'auto') ? ' grow' : ' locked') + (e.look?.swPct ? ' pct' : e.look?.sw === 'hug' || typeof e.look?.sw === 'number' ? ' hug' : '')}>{edit?.grip ? edit.grip(i, e.id) : null}<Frame look={e.look} media={e.kind === 'image' ? e.media : undefined} urls={urls} on={edit?.isSel?.(key)} onPick={edit?.selectEl ? () => edit.selectEl!(i, key) : undefined} empty={!!edit && !inner.length} onSize={edit?.sizeEl ? (side, ev) => edit.sizeEl!(i, e.id, side, ev) : undefined}
+      kids={inner.length ? list(i, it, all, inner, card, false) : undefined} gap={e.look?.gap !== undefined ? px(e.look.gap) : undefined} gapY={e.look?.gapY !== undefined ? px(e.look.gapY) : undefined} /></div>; }
     if (e.kind === 'button') { const key = `${it.id}.${e.id}`; const b2 = drawButton(e, edit?.itemElText ? edit.itemElText(i, e, { tag: 'p', className: 'gi-btn-t', placeholder: 'Button', multiline: false, key }) : undefined, edit?.isSel?.(key)); return b2 ? <div key={e.id} data-el={e.id} className={cls + ' gi-btn-el'}>{edit?.grip ? edit.grip(i, e.id) : null}{b2}</div> : null; }
     if (e.kind === 'image') { const mm = e.media && urls[e.media.path] ? e.media : undefined; const img = mm ? <img src={urls[mm.path]} alt="" loading="lazy" /> : null; return <div key={e.id} data-el={e.id} className={cls + ' gi-media'}>{edit?.grip ? edit.grip(i, e.id) : null}{edit?.itemElImage ? edit.itemElImage(i, e, img) : img}</div>; }
     const key = `${it.id}.${e.id}`; const tp = st(key); const el: El = { tag: e.kind === 'text' ? 'div' : 'p', className: (card ? CARD_CLS[e.kind] : CLS[e.kind]) + (tp.className ? ' ' + tp.className : ''), placeholder: e.kind === 'label' ? 'Label' : e.kind === 'heading' ? 'Headline' : 'Text', multiline: e.kind === 'text', style: tp.style, key };
@@ -135,7 +139,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
       return out;
   };
   // How content sits inside each box: the box's own setting, else the section's
-  const alignCls = (it: BlockItem) => { const a = it.align || b.boxAlign; return a && (a.x || a.y) ? ` ga ga-x-${a.x || 'start'} ga-y-${a.y || 'start'}` : ''; };
+  const alignCls = (it: BlockItem) => { const a = it.align || b.boxAlign; return (rowFlow(it.look) ? ' fl-r' : '') + (a && (a.x || a.y) && isAuto(it.look, a) ? ` ga ga-x-${a.x || 'start'} ga-y-${a.y || 'start'}` : ''); };
   /** A frame's sizing in an auto layout: fill the space, hug its content, or a fixed size */
   const sizeOf = (it: BlockItem): React.CSSProperties => {
     if (b.kind === 'grid') {
@@ -300,6 +304,8 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   );
 }
 
+/** Whether a frame lays its contents out side by side (auto layout, horizontal or wrapping) */
+const rowFlow = (l?: FrameLook) => !!l && isAuto(l) && (l.flow === 'row' || l.flow === 'wrap');
 /** A frame's fill colour, stroke and corner radius as CSS */
 export function lookVars(l?: FrameLook): React.CSSProperties {
   if (!l) return {};
@@ -315,7 +321,9 @@ export function lookVars(l?: FrameLook): React.CSSProperties {
     ...(l.opacity !== undefined && l.opacity < 100 ? { opacity: l.opacity / 100 } : {}),
     ...(l.padX !== undefined || l.padY !== undefined ? { padding: `${l.padY ?? l.pad ?? 0}px ${l.padX ?? l.pad ?? 0}px` } : {}),
     ...(l.clip === true ? { overflow: 'hidden' } : l.clip === false ? { overflow: 'visible' } : {}),
-    ...(l.flow === 'row' || l.flow === 'wrap' ? { flexDirection: 'row', flexWrap: l.flow === 'wrap' ? 'wrap' : 'nowrap', alignItems: 'flex-start' } : {}),
+    ...(rowFlow(l) ? { flexDirection: 'row', flexWrap: l.flow === 'wrap' ? 'wrap' : 'nowrap' } : {}),
+    ...(isAuto(l) && l.flow === 'grid' ? { display: 'grid', gridTemplateColumns: `repeat(${l.gridCols || 2}, minmax(0, 1fr))`, alignItems: 'start' } : {}),
+    ...(isAuto(l) && (l.flow === 'wrap' || l.flow === 'grid') && l.gapY !== undefined ? { rowGap: l.gapY } : {}),
     ...(fillMedia(l) ? { isolation: 'isolate' } : {})
   };
 }
@@ -336,7 +344,8 @@ export function FrameMedia({ look, media: m0, urls, className = 'fr-m' }: { look
 }
 
 /** A frame inside a frame: filled with a colour, an image or a video, with its own stroke, radius, padding and shape */
-function Frame({ look, media, urls, on, onPick, empty, onSize }: { look?: FrameLook; media?: BlockMedia; urls: Record<string, string>; on?: boolean; onPick?: () => void; empty?: boolean; onSize?: (side: 'n' | 's' | 'e' | 'w', e: React.PointerEvent) => void }) {
+function Frame({ look, media, urls, on, onPick, empty, onSize, kids, gap, gapY }: { look?: FrameLook; media?: BlockMedia; urls: Record<string, string>; on?: boolean; onPick?: () => void; empty?: boolean; onSize?: (side: 'n' | 's' | 'e' | 'w', e: React.PointerEvent) => void;
+  /** What's in the frame, laid out by its auto layout (or stacked, without one) */ kids?: React.ReactNode; gap?: string; gapY?: string }) {
   const m = fillMedia(look) || media;
   // Locked proportions win: the frame keeps its shape at every width, whatever its height setting says
   const ratio = look?.ratio && look.ratio !== 'auto' ? look.ratio.replace(':', ' / ') : undefined;
@@ -345,8 +354,14 @@ function Frame({ look, media, urls, on, onPick, empty, onSize }: { look?: FrameL
   const style: React.CSSProperties = { ...lookVars(look), ...(ratio ? { aspectRatio: ratio } : {}), ...(look?.pad && look.padX === undefined && look.padY === undefined ? { padding: look.pad } : {}),
     ...(look?.swPct ? { width: `${look.swPct}%`, maxWidth: '100%' } : typeof sw === 'number' ? { width: sw, maxWidth: '100%' } : sw === 'hug' ? { width: 'fit-content', maxWidth: '100%' } : {}), ...(typeof sh === 'number' ? { height: sh } : sh === 'fill' ? { flex: '1 1 auto', minHeight: 80 } : {}) };
   const has = !!look?.fill || !!m;
-  return <div className={'fr' + (fixed ? ' fixed' : '') + (on ? ' on' : '') + (!has && empty ? ' fr-empty' : '')} style={style} onMouseDown={onPick ? (e) => { e.stopPropagation(); onPick(); } : undefined}>
+  const a = look?.align, auto = isAuto(look, a);
+  const lay = kids ? ' holds' + (rowFlow(look) ? ' fl-r' : '') + (auto && a && (a.x || a.y) ? ` ga ga-x-${a.x || 'start'} ga-y-${a.y || 'start'}` : '') : '';
+  const kidStyle: React.CSSProperties = kids ? { ...(gap ? { gap } : {}), ...(gapY && auto && (look?.flow === 'wrap' || look?.flow === 'grid') ? { rowGap: gapY } : {}) } : {};
+  // Clicking something inside the frame selects that, not the frame
+  const pick = onPick ? (e: React.MouseEvent) => { const t = e.target as HTMLElement; if (kids && t.closest('.fr') !== e.currentTarget) return; if (kids && t.closest('[data-el]') !== (e.currentTarget as HTMLElement).closest('[data-el]')) return; e.stopPropagation(); onPick(); } : undefined;
+  return <div className={'fr' + (fixed ? ' fixed' : '') + (on ? ' on' : '') + (!has && empty ? ' fr-empty' : '') + lay} style={{ ...style, ...kidStyle }} onMouseDown={pick}>
     <div className="fr-in">{m ? <FrameMedia look={look} media={media} urls={urls} /> : !has && empty ? <span className="fr-ph">Frame · choose a fill</span> : null}</div>
+    {kids}
     {on && onSize ? (['n', 's', 'e', 'w'] as const).map((sd) => <span key={sd} className={'ve-fh ve-fh-' + sd} onPointerDown={(ev) => { ev.stopPropagation(); onSize(sd, ev); }} aria-hidden />) : null}
   </div>;
 }

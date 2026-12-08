@@ -29,7 +29,9 @@ import { coverKind } from '@/lib/portal/covers';
 import { HistoryPanel, PeerLayer, Roundels, useCollab, type Incoming, type Me } from '@/components/Collab';
 import { apply, compose, diff, isEmpty, type GuidePatch } from '@/lib/guidePatch';
 import { History, MessageSquare } from 'lucide-react';
-import { LayersPanel, type LayerAt, type LayerDrop } from '@/components/LayersPanel';
+import { editorOwnsUndo } from '@/lib/editorUndo';
+import { LayerMenu, LayersPanel, type LayerAt, type LayerDrop, type MenuEntry } from '@/components/LayersPanel';
+import { clipEls, clipItems, clipboard, copyEls, copyItems, isAuto, kidsOf, moveEl, parentOf, pasteEls, pasteItems, removeEls, subtree, unwrapEl, unwrapItem, wrapEls, wrapItems } from '@/lib/frames';
 import { nodeFor } from '@/components/Collab';
 import { useSpellCheck } from '@/components/SpellCheck';
 import { X } from 'lucide-react';
@@ -235,15 +237,19 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
       // Esc while typing stops editing and keeps the text selected, as in Figma; Esc again selects its parent
       if (e.key === 'Escape' && t.isContentEditable) { e.preventDefault(); t.blur(); return; }
       const cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      if (cmd && typing && !e.altKey && (k === 'z' || k === 'y') && editorOwnsUndo(t)) { e.preventDefault(); t.blur(); step(k === 'z' && !e.shiftKey ? 'undo' : 'redo'); return; }
       const b = sel && ch ? ch.blocks.find((x) => x.id === sel.block) : undefined;
       // Figma's: Esc and ⇧Enter select the parent (text → frame → section), Enter selects inside
       if (!typing && (e.key === 'Escape' || (e.key === 'Enter' && e.shiftKey))) { if (!sel) return; e.preventDefault(); if (sel.el && sel.item !== undefined && sel.block !== CHAPTER) setSel({ block: sel.block, item: sel.item }); else if (sel.item !== undefined && b && ['columns', 'grid', 'carousel'].includes(b.kind)) setSel({ block: sel.block, el: 'items' }); else if (b && sel.el && !sel.el.startsWith('grp:') && groupOf(b, textPart(sel.el))) setSel({ block: sel.block, el: 'grp:' + groupOf(b, textPart(sel.el))!.id }); else if (sel.el || sel.item !== undefined || sel.gap) setSel(sel.block === CHAPTER ? null : { block: sel.block }); else if (e.key === 'Escape') setSel(null); return; }
       if (!typing && e.key === 'Enter' && !cmd && b && sel && sel.item === undefined && (!sel.el || sel.el === 'items') && (b.items || []).length) { e.preventDefault(); setSel({ block: b.id, item: 0 }); return; }
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && multi.length > 1 && picked()?.kind === 'els') { e.preventDefault(); frameAct('delete'); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && multi.length > 1) { e.preventDefault(); (document.querySelector('.dp .dp-act.danger') as HTMLButtonElement | null)?.click(); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && sel?.el?.startsWith('grp:') && b) { e.preventDefault(); editBlock(b.id, { groups: ungroupTexts(b, sel.el.slice(4)) }); setSel({ block: b.id }); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && sel) { e.preventDefault(); deleteSelection(); return; }
       if (e.key === 'Escape' && multi.length) { setMulti([]); return; }
       if (typing) return;
+      if (!cmd && e.shiftKey && e.code === 'KeyA') { e.preventDefault(); frameAct(e.altKey ? 'unauto' : 'auto'); return; }
+      if (!cmd && !e.altKey && (e.key === ']' || e.key === '[') && sel) { e.preventDefault(); frameAct(e.key === ']' ? 'front' : 'back'); return; }
       if (!cmd && !e.altKey) {
         if (k === 'v' && !e.shiftKey) { setTool(null); return; }
         if (k === 't' && !e.shiftKey) { setTool('text'); setSpot(null); return; }
@@ -256,9 +262,9 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
       else if (k === 'k' && e.shiftKey) { e.preventDefault(); setTool('image'); }
       else if (k === 't' && e.altKey) { e.preventDefault(); setStylesOpen({}); }
       else if (!b || !ch) return;
-      else if (k === 'g' && textGroups) { e.preventDefault();
-        if (e.shiftKey) { const id = sel?.el?.startsWith('grp:') ? sel.el.slice(4) : groupOf(b, textPart(sel?.el))?.id; if (id) { editBlock(b.id, { groups: ungroupTexts(b, id) }); setSel({ block: b.id }); } }
-        else { const r = groupTexts(b, (multi.length ? multi : sel ? [sel] : []).filter((x) => x.block === b.id && x.item === undefined).map((x) => x.el || '')); if (r) { editBlock(b.id, { groups: r.groups }); setMulti([]); setSel({ block: b.id, el: 'grp:' + r.id }); } } }
+      else if (e.code === 'KeyG') { e.preventDefault(); frameAct(e.shiftKey ? 'ungroup' : e.altKey ? 'frame' : 'group'); }
+      else if ((k === 'c' || k === 'x' || k === 'v') && !e.shiftKey) { const p = picked(); if (!p || p.kind === 'texts' || (k === 'v' && !clipboard())) return; e.preventDefault(); frameAct(k === 'c' ? 'copy' : k === 'x' ? 'cut' : 'paste'); }
+      else if (k === 'd' && (sel?.el?.includes('.') || multi.length > 1) && picked()?.kind !== 'texts' && picked()) { e.preventDefault(); frameAct('duplicate'); }
       else if (k === 'd') { e.preventDefault(); const items = b.items || [];
         if (sel!.item !== undefined && !sel!.el && items[sel!.item]) { const n = sel!.item; editBlock(b.id, { items: [...items.slice(0, n + 1), { ...items[n], id: iid() }, ...items.slice(n + 1)] }); setSel({ block: b.id, item: n + 1 }); }
         else { const idx = ch.blocks.indexOf(b); const copy = { ...b, id: 'b-' + Math.random().toString(36).slice(2, 10), source: undefined, edited: true }; const l = [...ch.blocks]; l.splice(idx + 1, 0, copy); setBlocks(l); setSel({ block: copy.id }); } }
@@ -279,6 +285,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
   const [reviewOpen, setReviewOpen] = useState(false);
   // ---------- several things selected with shift; changes to what they share apply to all of them
   const [multi, setMulti] = useState<Sel[]>([]);
+  const [cmenu, setCmenu] = useState<{ x: number; y: number } | null>(null);
   const selKey = (x: Sel) => `${x.block}|${x.item ?? ''}|${x.el ?? ''}`;
   /** What a click lands on, as a selection: text, a frame (or what's in it), a part of a section, or the section */
   function selAt(t: HTMLElement): Sel | null {
@@ -796,7 +803,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     if (sel.el?.startsWith('itemimg:')) { editBlock(b.id, { items: items.map((x, n) => (n === sel.item ? { ...x, media: undefined } : x)) }); setSel({ block: b.id, item: sel.item }); return; }
     if (sel.el && sel.item !== undefined) {
       const [, field] = sel.el.split('.'); const it = items[sel.item];
-      if (it?.els) editBlock(b.id, { items: items.map((x, n) => (n === sel.item ? { ...x, els: (x.els || []).filter((y) => y.id !== field) } : x)) });
+      if (it?.els) editBlock(b.id, { items: items.map((x, n) => (n === sel.item ? { ...x, els: removeEls(x.els || [], [field]) } : x)) });
       else editBlock(b.id, { items: items.map((x, n) => (n === sel.item ? { ...x, [field]: undefined } : x)), off: [...new Set([...(b.off || []), sel.el])] });
       setSel({ block: b.id, item: sel.item }); return;
     }
@@ -857,18 +864,119 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     let styles = b.styles || {};
     const m1 = materialise(src, styles); styles = m1.styles;
     const mid = m1.ids[from.el] || from.el;
-    const k = m1.els.findIndex((e) => e.id === mid); if (k < 0) return;
-    const [moving] = m1.els.splice(k, 1);
-    items[from.i] = { ...src, els: m1.els, ...CLEAR };
-    let dstEls = m1.els, tids = m1.ids;
-    if (to.i !== from.i) {
-      const m2 = materialise(dst0, styles); styles = m2.styles; dstEls = m2.els; tids = m2.ids;
-      const ok = `${src.id}.${mid}`; if (styles[ok]) { const { [ok]: st0, ...rest } = styles; styles = { ...rest, [`${dst0.id}.${mid}`]: st0 }; }
+    if (!m1.els.some((e) => e.id === mid)) return;
+    // Onto the frame itself: at the end of it; onto a frame inside it: into that frame; else before or after
+    const place = (els: ItemEl[], ids: Record<string, string>) => { if (to.el === undefined) return moveEl(els, mid, undefined, 'after'); const tid = ids[to.el] || to.el; const t = els.find((e) => e.id === tid); return moveEl(els, mid, tid, to.pos === 'inside' && t?.kind !== 'frame' ? 'after' : to.pos); };
+    if (to.i === from.i) {
+      items[from.i] = { ...src, els: place(m1.els, m1.ids), ...CLEAR };
+    } else {
+      const ids = subtree(m1.els, mid); const moving = m1.els.filter((e) => ids.includes(e.id));
+      items[from.i] = { ...src, els: m1.els.filter((e) => !ids.includes(e.id)), ...CLEAR };
+      const m2 = materialise(dst0, styles); styles = m2.styles;
+      for (const id of ids) { const ok = `${src.id}.${id}`; if (styles[ok]) { const { [ok]: st0, ...rest } = styles; styles = { ...rest, [`${dst0.id}.${id}`]: st0 }; } }
+      items[to.i] = { ...dst0, els: place([...m2.els, ...moving.map((e, k) => (k ? e : { ...e, parent: undefined }))], m2.ids), ...CLEAR };
     }
-    if (to.el === undefined || to.pos === 'inside') dstEls.push(moving);
-    else { const tid = tids[to.el] || to.el; const j = dstEls.findIndex((e) => e.id === tid); dstEls.splice(j < 0 ? dstEls.length : j + (to.pos === 'after' ? 1 : 0), 0, moving); }
-    items[to.i] = { ...items[to.i], els: dstEls, ...CLEAR };
     editBlock(b.id, { items, styles }); setMulti([]); setSel({ block: b.id, item: to.i, el: `${items[to.i].id}.${mid}` });
+  }
+  // ── Frames, as in Figma: wrap the selection in a frame (⌘G group, ⌥⌘G frame, ⇧A auto layout), take one apart
+  // (⇧⌘G), turn auto layout off (⌥⇧A), copy, cut, paste and duplicate, bring to front and send to back
+  type FrameAct = 'auto' | 'unauto' | 'group' | 'frame' | 'ungroup' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'delete' | 'front' | 'back';
+  /** What's selected, read as one of: texts of the section, things in one frame, or frames of the section */
+  function picked() {
+    const cur = (multi.length ? multi : sel ? [sel] : []).filter((x) => x.block !== CHAPTER);
+    const b = cur.length && ch ? ch.blocks.find((x) => x.id === cur[0].block) : undefined;
+    if (!b || cur.some((x) => x.block !== b.id)) return null;
+    if (cur.every((x) => x.item === undefined && x.el && textPart(x.el))) return { b, kind: 'texts' as const, els: cur.map((x) => x.el!) };
+    const n = cur[0].item;
+    if (n !== undefined && cur.every((x) => x.item === n && x.el?.includes('.') && !x.el.startsWith('itemimg'))) return { b, kind: 'els' as const, i: n, it: (b.items || [])[n], ids: cur.map((x) => x.el!.split('.')[1]) };
+    if (cur.every((x) => x.item !== undefined && !x.el)) return { b, kind: 'items' as const, idx: cur.map((x) => x.item!) };
+    return null;
+  }
+  /** Side by side on the page? Then a new auto layout around them runs across */
+  const sideBySide = (nodes: (Element | null)[]) => { const r = nodes.filter(Boolean).map((x) => x!.getBoundingClientRect()); return r.length > 1 && r.every((x) => Math.abs(x.top - r[0].top) < 6) && new Set(r.map((x) => Math.round(x.left))).size === r.length; };
+  function frameAct(act: FrameAct) {
+    const p = picked();
+    if (!p) { if (['auto', 'group', 'frame'].includes(act)) setMsg('Select things in the same frame (or frames of the same section), then try again.'); return; }
+    const { b } = p; const items = b.items || [];
+    if (p.kind === 'texts') {
+      if (!textGroups && ['auto', 'group', 'frame', 'ungroup'].includes(act)) return;
+      if (act === 'auto' || act === 'group' || act === 'frame') { const r = groupTexts(b, p.els); if (r) { editBlock(b.id, { groups: r.groups }); setMulti([]); setSel({ block: b.id, el: 'grp:' + r.id }); } else setMsg('Shift-click two or more texts, then ⇧A to put them in an auto layout.'); }
+      else if (act === 'ungroup') { const id = sel?.el?.startsWith('grp:') ? sel.el.slice(4) : groupOf(b, textPart(sel?.el))?.id; if (id) { editBlock(b.id, { groups: ungroupTexts(b, id) }); setSel({ block: b.id }); } }
+      else if (act === 'delete') deleteSelection();
+      else if (['copy', 'cut', 'paste', 'duplicate'].includes(act)) setMsg('Copy and paste work on frames and what’s in them.');
+      return;
+    }
+    if (p.kind === 'els') {
+      const { i, it } = p; if (!it) return;
+      const m = materialise(it, b.styles || {}); const ids = p.ids.map((x) => m.ids[x] || x);
+      const els = m.els; const one = ids.length === 1 ? els.find((e) => e.id === ids[0]) : undefined;
+      const put = (next: ItemEl[], styles = m.styles, selIds?: string[]) => {
+        editBlock(b.id, { items: items.map((x, n) => (n === i ? { ...x, els: next, ...CLEAR } : x)), styles });
+        const sid = selIds || ids; setMulti(sid.length > 1 ? sid.map((id) => ({ block: b.id, item: i, el: `${it.id}.${id}` })) : []); setSel(sid.length ? { block: b.id, item: i, el: `${it.id}.${sid[sid.length - 1]}` } : { block: b.id, item: i });
+      };
+      const setLook = (patch: Partial<FrameLook>) => put(els.map((e) => (e.id === one!.id ? { ...e, look: { ...(e.look || {}), ...patch } } : e)));
+      if (act === 'auto' && one?.kind === 'frame' && !isAuto(one.look, one.look?.align)) return setLook({ auto: true });
+      if (act === 'unauto') { if (one?.kind === 'frame') setLook({ auto: false }); return; }
+      if (act === 'auto' || act === 'group' || act === 'frame') {
+        const row = act === 'auto' && sideBySide(ids.map((id) => nodeFor({ block: b.id, item: i, el: `${it.id}.${id}` })));
+        const r = wrapEls(els, ids, act === 'auto' ? { name: 'Auto layout', look: { auto: true, ...(row ? { flow: 'row' } : {}), sw: 'hug', clip: false } } : { name: act === 'group' ? 'Group' : 'Frame', look: { auto: false, sw: 'hug', clip: false } });
+        if (!r) { setMsg('Those are in different frames. Select things in the same frame to wrap them.'); return; }
+        return put(r.els, m.styles, [r.id]);
+      }
+      if (act === 'ungroup') { if (one?.kind === 'frame' && kidsOf(els, one.id).length) { const kids = kidsOf(els, one.id).map((e) => e.id); put(unwrapEl(els, one.id), m.styles, kids); } return; }
+      if (act === 'copy' || act === 'cut') { copyEls({ ...it, els }, ids, m.styles); if (act === 'cut') put(removeEls(els, ids), m.styles, []); return; }
+      if (act === 'delete') return put(removeEls(els, ids), m.styles, []);
+      if (act === 'paste' || act === 'duplicate') {
+        const c = act === 'duplicate' ? clipEls({ ...it, els }, ids, m.styles) : clipboard();
+        if (c?.kind === 'items') { const r = pasteItems(b, i, c); if (r) { editBlock(b.id, r.patch); setMulti([]); setSel({ block: b.id, item: r.at }); } return; }
+        const last = ids[ids.length - 1];
+        const r = pasteEls({ ...it, els }, m.styles, { id: last, inside: act === 'paste' && one?.kind === 'frame' }, c); if (!r) return;
+        return put(r.els, r.styles, r.ids);
+      }
+      if (act === 'front' || act === 'back') { let next = els; for (const id of ids) { const sibs = kidsOf(next, parentOf(next, id)).filter((e) => e.id !== id); const t = act === 'front' ? sibs[sibs.length - 1] : sibs[0]; if (t) next = moveEl(next, id, t.id, act === 'front' ? 'after' : 'before'); } return put(next); }
+      return;
+    }
+    // Frames of the section
+    const idx = [...new Set(p.idx)].sort((x, y) => x - y); const one = idx.length === 1 ? items[idx[0]] : undefined;
+    const setItemLook = (patch: Partial<FrameLook>) => editBlock(b.id, { items: items.map((x, n) => (n === idx[0] ? { ...x, look: { ...(x.look || {}), ...patch } } : x)) });
+    if (act === 'auto' && one) { if (!isAuto(one.look, one.align || b.boxAlign)) setItemLook({ auto: true }); return; }
+    if (act === 'unauto') { if (one) setItemLook({ auto: false }); return; }
+    if (act === 'auto' || act === 'group' || act === 'frame') { const r = wrapItems(b, idx, act === 'auto'); if (r) { editBlock(b.id, r.patch); setMulti([]); setSel({ block: b.id, item: r.item }); } else setMsg('Select two or more frames to put them in one.'); return; }
+    if (act === 'ungroup') { if (one) { const r = unwrapItem(b, idx[0]); if (r) { editBlock(b.id, r.patch); setMulti([]); setSel({ block: b.id, item: idx[0] }); } } return; }
+    if (act === 'copy' || act === 'cut') { copyItems(b, idx); if (act === 'cut') { editBlock(b.id, { items: items.filter((_, n) => !idx.includes(n)) }); setMulti([]); setSel({ block: b.id }); } return; }
+    if (act === 'delete') { editBlock(b.id, { items: items.filter((_, n) => !idx.includes(n)) }); setMulti([]); setSel({ block: b.id }); return; }
+    if (act === 'paste' || act === 'duplicate') {
+      const c = act === 'duplicate' ? clipItems(b, idx) : clipboard();
+      if (c?.kind === 'els' && one) { const m = materialise(one, b.styles || {}); const r = pasteEls({ ...one, els: m.els }, m.styles, undefined, c); if (r) { editBlock(b.id, { items: items.map((x, n) => (n === idx[0] ? { ...x, els: r.els, ...CLEAR } : x)), styles: r.styles }); setSel({ block: b.id, item: idx[0], el: `${one.id}.${r.ids[0]}` }); } return; }
+      const r = pasteItems(b, idx[idx.length - 1], c); if (r) { editBlock(b.id, r.patch); setMulti([]); setSel({ block: b.id, item: r.at }); } return;
+    }
+    if (act === 'front' || act === 'back') { const moving = idx.map((n) => items[n]); const rest = items.filter((_, n) => !idx.includes(n)); const next = act === 'front' ? [...rest, ...moving] : [...moving, ...rest]; editBlock(b.id, { items: next }); setMulti([]); setSel({ block: b.id, item: act === 'front' ? next.length - 1 : 0 }); }
+  }
+  /** The layers' right-click menu, for what's selected */
+  function layerMenu(): MenuEntry[] {
+    const p = picked(); const c = clipboard();
+    const frameOne = p?.kind === 'els' && p.ids.length === 1 ? (p.it?.els || []).find((e) => e.id === p.ids[0] && e.kind === 'frame') : undefined;
+    const itemOne = p?.kind === 'items' && p.idx.length === 1 ? (p.b.items || [])[p.idx[0]] : undefined;
+    const holder = frameOne ? kidsOf(p!.kind === 'els' ? p!.it?.els || [] : [], frameOne.id).length > 0 : itemOne ? !!unwrapItem(p!.b, (p as { idx: number[] }).idx[0]) : false;
+    const auto = frameOne ? isAuto(frameOne.look, frameOne.look?.align) : itemOne ? isAuto(itemOne.look, itemOne.align || p!.b.boxAlign) : false;
+    const many = p ? (p.kind === 'texts' ? p.els.length : p.kind === 'els' ? p.ids.length : p.idx.length) > 1 : false;
+    const struct = p?.kind === 'els' || p?.kind === 'items';
+    return [
+      { label: 'Cut', keys: '⌘X', run: () => frameAct('cut'), off: !struct },
+      { label: 'Copy', keys: '⌘C', run: () => frameAct('copy'), off: !struct },
+      { label: 'Paste', keys: '⌘V', run: () => frameAct('paste'), off: !c || !struct },
+      { label: 'Duplicate', keys: '⌘D', run: () => frameAct('duplicate'), off: !struct },
+      { label: 'Delete', keys: '⌫', run: () => frameAct('delete'), off: !p },
+      null,
+      { label: 'Group selection', keys: '⌘G', run: () => frameAct('group'), off: !p || (p.kind === 'items' && !many) || (p.kind === 'texts' && (!many || !textGroups)) },
+      { label: 'Frame selection', keys: '⌥⌘G', run: () => frameAct('frame'), off: !p || p.kind === 'texts' || (p.kind === 'items' && !many) },
+      { label: 'Ungroup', keys: '⇧⌘G', run: () => frameAct('ungroup'), off: !holder && !(p?.kind === 'texts' && !!sel?.el && !!groupOf(p.b, textPart(sel.el))) },
+      null,
+      auto && !many ? { label: 'Remove auto layout', keys: '⌥⇧A', run: () => frameAct('unauto') } : { label: 'Add auto layout', keys: '⇧A', run: () => frameAct('auto'), off: !p || (p.kind === 'texts' && (!many || !textGroups)) },
+      null,
+      { label: 'Bring to front', keys: ']', run: () => frameAct('front'), off: !struct },
+      { label: 'Send to back', keys: '[', run: () => frameAct('back'), off: !struct }
+    ];
   }
   // Hidden layers stay in the editor, faded
   useEffect(() => {
@@ -1110,6 +1218,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
   return (
     <div className="ve">
       <style>{fontCss}</style>{liveFontCss ? <style>{liveFontCss}</style> : null}
+      {cmenu ? <LayerMenu x={cmenu.x} y={cmenu.y} entries={layerMenu()} onClose={() => setCmenu(null)} /> : null}
       {msg ? <div className={'ve-toast' + (/couldn|didn|must|over \d|failed|Drop an|Try again|error/i.test(msg) ? ' warn' : '')} role="status">{msg === 'Uploading…' ? <span className="ve-toast-spin" aria-hidden /> : null}{msg}{msg !== 'Uploading…' ? <button type="button" onClick={() => setMsg('')} aria-label="Dismiss">×</button> : null}</div> : null}
       <input ref={fileInput} type="file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
       <div className="ve-top">
@@ -1153,7 +1262,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
         </nav>
         {ch ? <LayersPanel block={layerBlock} title={layerBlock ? layoutLabel(layerBlock) : ''} sel={sel} multi={multi}
           select={layerSelect} hide={(at, hidden) => layerBlock && layerPatch(layerBlock, at, { hidden: hidden || undefined })} rename={(at, name) => layerBlock && layerPatch(layerBlock, at, { name: name || undefined })} move={(f, t) => layerBlock && layerMove(layerBlock, f, t)}
-          reorder={(order) => layerBlock && editBlock(layerBlock.id, { order })} /> : null}
+          reorder={(order) => layerBlock && editBlock(layerBlock.id, { order })} menu={layerMenu} /> : null}
         </aside>
 
         {chId === HOME && home ? <HomeEditor projectId={projectId} home={home} colours={colours} fonts={toolbarFonts(fonts)} sys={sys} openStyles={(focus) => setStylesOpen({ focus })} chapters={g.chapters.filter((c) => !c.hidden && !c.removed).map((c) => c.title)} />
@@ -1175,7 +1284,13 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
                 </div>
               </div>
           </section>
-          <div className={'ve-canvas pt' + (tool ? ' ve-adding' : '')} onMouseMoveCapture={(e) => { if (tool) setSpot(findSpot(e)); }} onMouseLeave={() => setSpot(null)} onMouseDownCapture={(e) => { if (!tool) { shiftPick(e); return; } e.preventDefault(); e.stopPropagation(); place(findSpot(e)); }} onClickCapture={(e) => { if (tool) { e.preventDefault(); e.stopPropagation(); } }}>
+          <div className={'ve-canvas pt' + (tool ? ' ve-adding' : '')} onContextMenu={(e) => {
+            // Right-click on the page: the same menu as the layers', for what's under the pointer (text being typed keeps the browser's own)
+            const tg = e.target as HTMLElement; const ws = window.getSelection(); if (tool || (tg.isContentEditable && ws && !ws.isCollapsed && tg.contains(ws.anchorNode))) return;
+            const ed = tg.closest('[contenteditable="true"]') as HTMLElement | null; if (ed && document.activeElement === ed) ed.blur();
+            const at = selAt(tg); if (!at) return; e.preventDefault();
+            const cur = multi.length ? multi : sel ? [sel] : []; if (!cur.some((x) => selKey(x) === selKey(at))) { setMulti([]); setSel(at); }
+            setCmenu({ x: e.clientX, y: e.clientY }); }} onMouseMoveCapture={(e) => { if (tool) setSpot(findSpot(e)); }} onMouseLeave={() => setSpot(null)} onMouseDownCapture={(e) => { if (!tool) { shiftPick(e); return; } e.preventDefault(); e.stopPropagation(); place(findSpot(e)); }} onClickCapture={(e) => { if (tool) { e.preventDefault(); e.stopPropagation(); } }}>
           <article className="pt-page ve-page gsys">
             <header className="pt-chhead ve-chhead">
               <p className="mute"><span className="pt-n">{String(g.chapters.indexOf(ch) + 1).padStart(2, '0')}</span><Editable value={ch.kicker} tag="span" {...chText('kicker', '')} placeholder="Label" onSave={(v) => setCh({ kicker: v, edited: true })} /></p>

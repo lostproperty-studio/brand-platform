@@ -1,4 +1,5 @@
 'use client';
+import { closestLayout } from '@/lib/figma/faithful';
 import { useEffect, useState } from 'react';
 import type { Block, BlockItem, BlockKind, BlockMedia, SectionLayout } from '@/lib/figma/blocks';
 import { KINDS, KindIcon } from '@/components/GuideEditor';
@@ -67,6 +68,8 @@ const GROUPS: LayoutGroup[] = ['Text', 'Text beside', 'Columns and grids', 'Imag
 /** The layout a section has: the one it was made with, while it still fits what it's made of, else worked out from that */
 export function layoutOf(b: Block): SectionLayout | null {
   const def = b.layout ? LAYOUTS.find((x) => x.id === b.layout) : undefined;
+  // Rebuilt exactly from Figma: the layout it was matched to, whatever it's built from
+  if (b.dw && b.items?.length) return def && def.id !== 'bento' ? def.id : closestLayout(b.items);
   if (def && def.make().kind === b.kind && !!def.make().aside === !!b.aside) {
     if (b.kind !== 'columns' || !/^(cols|pics)\d$/.test(def.id) || Number(def.id.slice(-1)) === Math.min(4, Math.max(2, (b.items || []).length || b.cols || 3))) return def.id;
   }
