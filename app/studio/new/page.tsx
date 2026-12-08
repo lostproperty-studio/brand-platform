@@ -29,7 +29,7 @@ const STEPS = [
   { title: 'Build', hint: 'Making the first draft' }
 ];
 const SCAN_PHASES: Phase[] = [{ label: 'Opening the Figma file', expected: 6 }, { label: 'Reading the text', expected: 2 }, { label: 'Reading colours and type', expected: 2 }, { label: 'Exporting asset previews', expected: 20 }, { label: 'Claude is drafting rules and questions', expected: 140 }];
-const CREATE_PHASES: Phase[] = [{ label: 'Building the kit and the repository', expected: 45 }, { label: 'Bringing in logos, fonts and colours', expected: 45 }];
+const CREATE_PHASES: Phase[] = [{ label: 'Building the kit and the repository', expected: 45 }, { label: 'Bringing in logos, fonts and colours', expected: 45 }, { label: 'Building the guidelines', expected: 90 }];
 const isFigma = (u: string) => /figma\.com\/(file|design|proto)\/[A-Za-z0-9]{10,}/.test(u);
 const ago = (iso: string | null) => { if (!iso) return ''; const d = (Date.now() - new Date(iso).getTime()) / 86400e3; return d < 1 ? 'edited today' : d < 2 ? 'edited yesterday' : d < 30 ? `edited ${Math.round(d)} days ago` : `edited ${new Date(iso).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`; };
 const family = (font: string) => font.replace(/\s+\d+$/, '').replace(/\s*\b(trial|test)\b\s*/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -98,7 +98,7 @@ export default function NewProject() {
   const scanCurrent = scan ? Math.max(scanSteps.findIndex((x) => x.state === 'running'), scanSteps.filter((x) => x.state === 'done').length) : -1;
   const scanDone = scan?.status === 'done', scanFailed = scan?.status === 'failed';
   const scanProgress = useProgress(SCAN_PHASES, scanId ? Math.min(scanCurrent, SCAN_PHASES.length - 1) : -1, scanDone);
-  const createProgress = useProgress(CREATE_PHASES, Math.min(createPhase, 1), createPhase >= 2);
+  const createProgress = useProgress(CREATE_PHASES, Math.min(createPhase, 2), createPhase >= 3);
   const ready = isFigma(figma) && (!assetsUrl.trim() || isFigma(assetsUrl)) && !!client.trim() && !peekErr;
   // The pink line along the top: how far through the whole thing
   const overall = step === 0 ? (isFigma(figma) ? 0.08 : 0) + (peek ? 0.12 : 0) + (client.trim() ? 0.05 : 0)
@@ -147,15 +147,17 @@ export default function NewProject() {
     const g = await fetch(`/api/projects/${project.id}/guide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ part: 'assets' }) });
     if (!g.ok) { setError('The kit is built, but the brand assets didn’t come in: ' + ((await g.json().catch(() => ({}))).error || g.status) + '. You can retry from the project’s Overview.'); setBusy(''); setCreatePhase(-1); return; }
     setCreatePhase(2);
-    const answered = items.filter((i) => i.status !== 'open').length;
-    router.push(`/studio/projects/${project.id}?tab=guidelines&import=1${answered ? '' : '&skipped=1'}`);
+    // The guidelines themselves, so the project opens on them; if this doesn't finish, the Guidelines tab carries on
+    const b = await fetch(`/api/projects/${project.id}/guide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'fresh' }) }).catch(() => null);
+    setCreatePhase(3);
+    router.push(`/studio/projects/${project.id}?tab=guidelines${b?.ok ? '' : '&build=1'}`);
   }
 
   // The LP mark in the heading does what the platform is doing: loading (orbit), reading (scan), finding the assets
   // (swap), writing with Claude (contour), done (pulse), waiting on you (rest)
   const mark: MarkState = step === 0 ? (busy || peeking ? 'orbit' : peek ? 'pulse' : 'rest')
     : step === 1 ? (scanFailed ? 'rest' : scanDone ? 'pulse' : !scan ? 'orbit' : (['orbit', 'scan', 'scan', 'swap', 'contour'] as MarkState[])[Math.max(0, Math.min(4, scanCurrent))])
-    : error ? 'rest' : createPhase >= 2 ? 'pulse' : createPhase === 1 ? 'swap' : 'orbit';
+    : error ? 'rest' : createPhase >= 3 ? 'pulse' : createPhase === 2 ? 'contour' : createPhase === 1 ? 'swap' : 'orbit';
   const Mark = <span className="nw-mark" aria-hidden><LpMark state={mark} /></span>;
 
   // What each step found, shown under it in the sidebar

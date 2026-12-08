@@ -132,7 +132,9 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
 
   const [rebuildOpen, setRebuildOpen] = useState(false);
   // Arriving from the Overview's "Choose chapters" opens the import straight away
-  useEffect(() => { const u = new URL(window.location.href); if (u.searchParams.get('import') === '1') { setRebuildOpen(true); u.searchParams.delete('import'); window.history.replaceState(null, '', u.toString()); } }, []);
+  useEffect(() => { const u = new URL(window.location.href); if (u.searchParams.get('import') === '1') { setRebuildOpen(true); u.searchParams.delete('import'); window.history.replaceState(null, '', u.toString()); }
+    // Arriving from a new project whose guidelines didn't finish building there: carry on here, no button
+    if (u.searchParams.get('build') === '1') { u.searchParams.delete('build'); window.history.replaceState(null, '', u.toString()); if (!initial) rebuild('fresh'); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   async function rebuild(mode: RebuildMode = 'update', pick?: { chapters?: string[]; showcase?: boolean }) {
     setBusy(true); setMsg(''); setRebuildOpen(false); setSel(null);
     const r = await fetch(`/api/projects/${projectId}/guide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode, ...pick }) });
