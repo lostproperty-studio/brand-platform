@@ -2,6 +2,8 @@ import { blockPaths } from '@/lib/figma/blocks';
 import type { TextStyle } from '@/lib/figma/blocks';
 import { adminClient } from '@/lib/supabase/server';
 import { exportNodes, fetchPage, scanFigmaPage, type ScanFrame } from '@/lib/figma/scan';
+import { frameToLayout } from '@/lib/figma/faithful';
+import { readFonts } from '@/lib/projects/fonts';
 import { blockText, frameToBlock, furnitureText, furnitureVisuals, type Block, type BlockMedia, type FNode, type Visual } from '@/lib/figma/blocks';
 import { resolvedText } from '@/lib/kit/fromProject';
 import { readSources, resolvePage } from '@/lib/figma/sources';
@@ -143,7 +145,17 @@ export async function buildGuide(projectId: string, mode: BuildMode = 'update', 
   if (opts.chapters) scan.chapters = scan.chapters.filter((c) => opts.chapters!.includes(c.id));
 
   // 1. Blocks and the image layers they need
-  const perChapter = scan.chapters.map((c) => c.frames.map((f, i) => { const n = nodeById.get(f.id); const r = n ? frameToBlock(n, { cover: i === 0, colour: keyFor(clean(c.title)) === 'colour', furniture, furnitureVis }) : null; return r ? { frame: f, ...r } : null; }).filter(Boolean) as { frame: ScanFrame; block: Omit<Block, 'original'>; visuals: Visual[] }[]);
+  // Each page is rebuilt as it looks in Figma: its pieces in place, its text styles exact, pictures kept whole. A
+  // chapter's opening slide, a cover (a picture filling the page) and colour pages with swatches are read as before.
+  const { fonts } = await readFonts(projectId).catch(() => ({ fonts: [] as { role: string; name: string }[] }));
+  const norm = (s: string) => s.toLowerCase().replace(/\b(trial|test|demo|eval|variable|vf)\b/g, '').replace(/[^a-z0-9]/g, '');
+  const fontRole = (family: string) => fonts.find((f) => f.name && (norm(f.name) === norm(family) || (norm(f.name).length > 3 && norm(family).startsWith(norm(f.name)))))?.role;
+  const readPage = (n: FNode, i: number, colour: boolean) => {
+    if (i === 0) return frameToBlock(n, { cover: true, colour, furniture, furnitureVis });
+    if (colour) { const old = frameToBlock(n, { colour, furniture, furnitureVis }); if (old?.block.kind === 'swatches') return old; }
+    return frameToLayout(n, { furniture, fontRole }) || frameToBlock(n, { colour, furniture, furnitureVis });
+  };
+  const perChapter = scan.chapters.map((c) => c.frames.map((f, i) => { const n = nodeById.get(f.id); const r = n ? readPage(n, i, keyFor(clean(c.title)) === 'colour') : null; return r ? { frame: f, ...r } : null; }).filter(Boolean) as { frame: ScanFrame; block: Omit<Block, 'original'>; visuals: Visual[] }[]);
   const all = perChapter.flat();
   const photos = all.flatMap((x) => x.visuals.filter((v) => v.kind === 'photo' || v.share > 0.25));
   const vectors = all.flatMap((x) => x.visuals.filter((v) => v.kind === 'graphic' && v.share <= 0.25));
@@ -189,7 +201,9 @@ export async function buildGuide(projectId: string, mode: BuildMode = 'update', 
     const blocks: Block[] = perChapter[ci].map(({ frame, block, visuals }) => {
       const toMedia = (v: Visual): BlockMedia => ({ path: stored[v.nodeId], w: v.w, h: v.h, caption: v.caption, kind: v.kind, nodeId: v.nodeId });
       const media: BlockMedia[] = visuals.filter((v) => !v.backdrop && !v.item && stored[v.nodeId]).map(toMedia);
-      const items = block.items?.map((it) => { const v = visuals.find((x) => x.item === it.id && stored[x.nodeId]); return v ? { ...it, media: toMedia(v) } : it; });
+      // Pictures inside frames (pages rebuilt from Figma) get their stored file; one that didn't export is left out
+      const fillEls = (it: NonNullable<Block['items']>[number]) => (!it.els ? it : { ...it, els: it.els.flatMap((e) => { const m = e.look?.fill?.type === 'image' ? e.look.fill.media : undefined; if (!m || m.path) return [e]; const path = m.nodeId && stored[m.nodeId]; return path ? [{ ...e, look: { ...e.look, fill: { type: 'image' as const, media: { ...m, path } } } }] : []; }) });
+      const items = block.items?.map((it) => { const v = visuals.find((x) => x.item === it.id && stored[x.nodeId]); return it.els ? fillEls(it) : v ? { ...it, media: toMedia(v) } : it; }).filter((it) => !block.dw || it.els?.length);
       const back = visuals.find((v) => v.backdrop && stored[v.nodeId]);
       return { ...block, items, media, backdrop: back ? { path: stored[back.nodeId], w: back.w, h: back.h, kind: back.kind, nodeId: back.nodeId } : undefined, original: stored['slide:' + frame.id] };
     });

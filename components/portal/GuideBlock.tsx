@@ -1,6 +1,6 @@
 import type { Block, BlockItem, BlockMedia, BlockSwatch, ItemEl, SectionText } from '@/lib/figma/blocks';
 import { Swatch } from '@/components/portal/Swatch';
-import { textProps } from '@/lib/textStyle';
+import { scaledTextProps } from '@/lib/textStyle';
 import { fillMedia, type FrameLook } from '@/lib/figma/blocks';
 import { spaceRule } from '@/lib/guideSystem';
 import { Carousel } from '@/components/portal/Carousel';
@@ -88,7 +88,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   const CARD_CLS: Record<ItemEl['kind'], string> = { label: 'gc-label', heading: 'gc-h', text: 'gc-body', image: 'gc-cardimg', spacer: '', frame: 'gi-frame', icon: 'gi-icon', button: 'gi-btn' };
   const elsOf = (i: number, it: BlockItem, card = false) => { const els = (it.els || []).filter((e) => edit || !e.hidden); const push = els.findIndex((e) => e.kind === 'heading' || e.kind === 'text'); const pushOk = push > 0 && els.slice(0, push).every((e) => e.kind === 'label' || e.kind === 'image') && !els.some((e) => e.kind === 'spacer'); return els.map((e, k) => {
     const cls = (k === push && pushOk ? 'gi-push ' : '') + 'gi-el';
-    if (e.kind === 'spacer') return <div key={e.id} data-el={e.id} data-spacer="" className={'gi-el gi-spacer' + (edit ? ' ed-spacer' : '')} style={{ height: e.size ?? 32 }}>{edit?.grip ? edit.grip(i, e.id) : null}{edit ? <span>Spacer · {e.size ?? 32}px</span> : null}</div>;
+    if (e.kind === 'spacer') return <div key={e.id} data-el={e.id} data-spacer="" className={'gi-el gi-spacer' + (edit ? ' ed-spacer' : '')} style={{ height: b.dw ? px(e.size ?? 32) : e.size ?? 32 }}>{edit?.grip ? edit.grip(i, e.id) : null}{edit ? <span>Spacer · {e.size ?? 32}px</span> : null}</div>;
     if (e.kind === 'icon') { const key = `${it.id}.${e.id}`; const sz = e.size ?? 32; return <div key={e.id} data-el={e.id} className={cls + ' gi-icon-el'}>{edit?.grip ? edit.grip(i, e.id) : null}<span className={'gi-icon' + (edit?.isSel?.(key) ? ' on' : '')} style={{ width: sz, height: sz, color: e.colour }} role="img" aria-label={e.icon?.name || 'Icon'} onMouseDown={edit?.selectEl ? (ev) => { ev.stopPropagation(); edit.selectEl!(i, key); } : undefined} dangerouslySetInnerHTML={{ __html: e.icon?.svg || '' }} /></div>; }
     if (e.kind === 'frame' || (e.kind === 'image' && e.look)) { const key = `${it.id}.${e.id}`; return <div key={e.id} data-el={e.id} className={cls + ' gi-frame-el' + (e.look?.sh === 'fill' && !(e.look.ratio && e.look.ratio !== 'auto') ? ' grow' : ' locked') + (e.look?.swPct ? ' pct' : e.look?.sw === 'hug' || typeof e.look?.sw === 'number' ? ' hug' : '')}>{edit?.grip ? edit.grip(i, e.id) : null}<Frame look={e.look} media={e.kind === 'image' ? e.media : undefined} urls={urls} on={edit?.isSel?.(key)} onPick={edit?.selectEl ? () => edit.selectEl!(i, key) : undefined} empty={!!edit} onSize={edit?.sizeEl ? (side, ev) => edit.sizeEl!(i, e.id, side, ev) : undefined} /></div>; }
     if (e.kind === 'button') { const key = `${it.id}.${e.id}`; const b2 = drawButton(e, edit?.itemElText ? edit.itemElText(i, e, { tag: 'p', className: 'gi-btn-t', placeholder: 'Button', multiline: false, key }) : undefined, edit?.isSel?.(key)); return b2 ? <div key={e.id} data-el={e.id} className={cls + ' gi-btn-el'}>{edit?.grip ? edit.grip(i, e.id) : null}{b2}</div> : null; }
@@ -150,9 +150,11 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
       : (sw === 'hug' ? { flex: '0 0 auto', width: 'auto' } : typeof sw === 'number' ? { flex: `0 0 ${sw}px`, maxWidth: '100%' } : {})),
       ...(sh === 'hug' ? { alignSelf: 'flex-start' } : typeof sh === 'number' ? (it.look?.clip ? { height: sh, alignSelf: 'flex-start' } : { minHeight: sh, height: 'auto', alignSelf: 'flex-start', aspectRatio: 'auto' }) : sh === 'fill' && !col ? { alignSelf: 'stretch' } : {}) };
   };
-  const gapVar = (it: BlockItem): React.CSSProperties => { const g = it.gap ?? b.boxGap; return { ...(g !== undefined ? { ['--egap' as string]: `${g}px` } : {}), ...(it.pad !== undefined ? { padding: it.pad } : {}), ...lookVars(it.look), ...(it.look?.ratio && it.look.ratio !== 'auto' && b.kind !== 'grid' ? { aspectRatio: it.look.ratio.replace(':', ' / '), ...(b.kind === 'columns' ? { alignSelf: 'flex-start', height: 'auto' } : {}) } : {}) }; };
+  // Sections rebuilt exactly from Figma keep Figma's pixels, scaled with the section's width
+  const px = (v: number) => (b.dw ? `calc(${v} * 100cqw / ${b.dw})` : `${v}px`);
+  const gapVar = (it: BlockItem): React.CSSProperties => { const g = it.gap ?? b.boxGap; return { ...(g !== undefined ? { ['--egap' as string]: px(g) } : {}), ...(it.pad !== undefined ? { padding: px(it.pad) } : {}), ...lookVars(it.look), ...(it.look?.ratio && it.look.ratio !== 'auto' && (b.kind !== 'grid' || b.dw) ? { aspectRatio: it.look.ratio.replace(':', ' / '), ...(b.kind === 'columns' ? { alignSelf: 'flex-start', height: 'auto' } : {}) } : {}) }; };
   // Per-text styling from the editor: size, weight, colour
-  const st = (key: string) => textProps(b.styles?.[key]);
+  const st = (key: string) => scaledTextProps(b.styles?.[key], b.dw);
   const txt = (field: TextField, value: string | undefined, tag: El['tag'], className0: string, placeholder: string, multiline = false) => {
     const { style, className: tc } = st(field); const className = tc ? `${className0} ${tc}` : className0;
     return edit ? edit.text(field, value, { tag, className, placeholder, multiline, style, key: field }) : !value ? null : multiline ? <Paras text={value} className={className} style={style} /> : tag === 'p' ? <p className={className} style={style}>{value}</p> : tag === 'span' ? <span className={className} style={style}>{value}</span> : <H className={className} style={style}>{value}</H>;
@@ -214,19 +216,24 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     const items = edit ? b.items || [] : (b.items || []).filter((x) => !x.hidden);
     const f = b.flow || {};
     const cols = Math.max(1, Math.min(6, b.cols || items.length || 2)), gcols = b.gridCols || 6;
+    // Placed exactly: each row hugs its content, with Figma's space between rows as rows of their own
+    const placed = b.kind === 'grid' && items.some((x) => x.col || x.row);
+    const rowGaps = placed && b.rowGaps?.length ? b.rowGaps.map((g, k) => (k ? `${px(g)} auto` : 'auto')).join(' ') : undefined;
+    const line = (r: number) => (rowGaps ? 2 * r - 1 : r), spanOf = (h: number) => (rowGaps ? 2 * h - 1 : h);
+    const cell = (it: BlockItem): React.CSSProperties => ({ gridColumn: `${it.col ? `${it.col} / ` : ''}span ${Math.min(gcols, it.w || 2)}`, gridRow: it.row ? `${line(it.row)} / span ${spanOf(it.h || 1)}` : `span ${it.h || 2}` });
     // Columns run one way: side by side, or stacked as rows. Older sections that wrapped more boxes than columns keep wrapping.
     const flowCls = f.dir === 'col' ? 'col' : f.dir === 'row' || f.wrap === false || items.length <= cols ? 'row' : 'wrap';
     const itxt = (i: number, f: 'label' | 'heading' | 'body', v: string | undefined, el0: El) => { const key = `${items[i].id}.${f}`; const tp = st(key); const el = { ...el0, style: tp.style, className: tp.className ? `${el0.className} ${tp.className}` : el0.className, key }; return edit?.itemText ? edit.itemText(i, f, v, el) : !v ? null : el.multiline ? <Paras text={v} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}>{v}</p>; };
     return (
-      <section className={'gb gb-items' + asideCls + ' ' + tone} style={boxVars}>
+      <section className={'gb gb-items' + asideCls + (b.dw ? ' gb-dw' : '') + ' ' + tone} style={boxVars}>
         {(b.aside ? aside : parts)(['head', 'body', 'items', 'media'], { head: edit || b.heading || b.eyebrow ? head : null, body: edit || b.body ? body('gb-body gb-intro') : null, media: media.length ? mediaEl : null, items: <>
-        <div className={'gb-' + b.kind + ' bx-' + (b.box || 'none') + (b.kind === 'columns' ? ` fl-${flowCls} fw-${f.width || 'equal'} fh-${f.height || 'fill'} ia-${f.align || 'start'}` : '')} style={{ ...(b.kind === 'columns' ? { ['--cols' as string]: String(cols), ['--gap' as string]: b.gapX !== undefined ? `${b.gapX}px` : f.gap ? GAP_COL[f.gap] : `var(--sp-box-gap, ${GAP_COL.m})` } : { ['--gcols' as string]: String(gcols), ['--row' as string]: ROW_H[b.rowH || 'm'], ['--gap' as string]: b.gapX !== undefined ? `${b.gapX}px` : b.gap ? GAP_GRID[b.gap] : `var(--sp-box-gap, ${GAP_GRID.m})` }), ...(b.gapY !== undefined ? { ['--rgap' as string]: `${b.gapY}px` } : {}), ...(b.pad !== undefined ? { ['--pad' as string]: `${b.pad}px` } : {}) }}>
+        <div className={'gb-' + b.kind + ' bx-' + (b.box || 'none') + (b.kind === 'columns' ? ` fl-${flowCls} fw-${f.width || 'equal'} fh-${f.height || 'fill'} ia-${f.align || 'start'}` : '')} style={{ ...(b.kind === 'columns' ? { ['--cols' as string]: String(cols), ['--gap' as string]: b.gapX !== undefined ? `${b.gapX}px` : f.gap ? GAP_COL[f.gap] : `var(--sp-box-gap, ${GAP_COL.m})` } : { ['--gcols' as string]: String(gcols), ['--row' as string]: b.dw ? '0px' : ROW_H[b.rowH || 'm'], ['--gap' as string]: b.gapX !== undefined ? px(b.gapX) : b.gap ? GAP_GRID[b.gap] : `var(--sp-box-gap, ${GAP_GRID.m})`, ...(rowGaps ? { gridTemplateRows: rowGaps } : {}) }), ...(b.gapY !== undefined ? { ['--rgap' as string]: px(b.gapY) } : {}), ...(b.pad !== undefined ? { ['--pad' as string]: `${b.pad}px` } : {}) }}>
           {items.map((it, i) => {
             const m = it.media && urls[it.media.path] ? it.media : undefined;
             const pic = m ? <img src={urls[m.path]} alt="" loading="lazy" /> : null;
             const onlyImage = !!m && !it.label && !it.heading && !it.body && !it.els && !edit;
             return (
-              <div key={it.id} data-item={edit ? i : undefined} className={'gi' + (onlyImage ? ' gi-img' : '') + (m ? ' has-img' : '') + (it.box && it.box !== (b.box || 'none') ? ' ibx-' + it.box : '') + alignCls(it)} style={{ ...(b.kind === 'grid' ? { gridColumn: `span ${Math.min(gcols, it.w || 2)}`, gridRow: `span ${it.h || 2}` } : { ['--w' as string]: String(Math.min(cols, it.w || 1)) }), ...gapVar(it), ...sizeOf(it) }}>
+              <div key={it.id} data-item={edit ? i : undefined} className={'gi' + (onlyImage ? ' gi-img' : '') + (m ? ' has-img' : '') + (it.box && it.box !== (b.box || 'none') ? ' ibx-' + it.box : '') + alignCls(it)} style={{ ...(b.kind === 'grid' ? cell(it) : { ['--w' as string]: String(Math.min(cols, it.w || 1)) }), ...gapVar(it), ...sizeOf(it) }}>
                 {edit?.itemBar ? edit.itemBar(i, it) : null}
                 {fillMedia(it.look) ? <FrameMedia look={it.look} urls={urls} className="gi-bg" /> : null}
                 {(b.kind === 'columns' || b.kind === 'grid') && edit?.insertItem ? <>{edit.insertItem(i, 'before')}{i === items.length - 1 ? edit.insertItem(i + 1, 'after') : null}</> : null}
