@@ -1,0 +1,306 @@
+// Rebuilds a freely designed Figma page as it looks in Figma: every text box, frame and picture keeps its place on
+// the page (as a grid with columns fitted to the page's own edges), every text keeps its exact style (typeface, size,
+// weight, colour, opacity, line height, tracking, width), cards keep their fill, stroke and padding, and anything put
+// together as a picture (a collage, type set over a photo, a mockup, a cropped image, an example with a cross through
+// it) comes in as one locked image rather than being taken apart. Pure function over the REST node tree.
+
+import { ratioOf, type Block, type BlockItem, type FNode, type ItemEl, type TextStyle, type TextCase, type Visual } from './blocks';
+
+type RN = FNode & {
+  layoutMode?: 'NONE' | 'HORIZONTAL' | 'VERTICAL'; itemSpacing?: number; clipsContent?: boolean;
+  paddingTop?: number; paddingRight?: number; paddingBottom?: number; paddingLeft?: number;
+  cornerRadius?: number; strokeWeight?: number;
+  fills?: { type: string; visible?: boolean; opacity?: number; color?: { r: number; g: number; b: number; a?: number } }[];
+  style?: { fontFamily?: string; fontWeight?: number; fontSize?: number; lineHeightPx?: number; letterSpacing?: number; textCase?: string;
+    textAlignHorizontal?: string; textDecoration?: string; textAutoResize?: string; paragraphSpacing?: number; leadingTrim?: string };
+};
+type Box = { x: number; y: number; w: number; h: number };
+type Kind = 'text' | 'stack' | 'card' | 'image' | 'graphic' | 'wrapper' | 'empty';
+
+export type FaithfulOpts = {
+  /** Repeating page furniture (page numbers, running heads), never content */ furniture?: Set<string>;
+  /** The project typeface role for a Figma font family; unknown families fall back to the platform's own typeface */
+  fontRole?: (family: string) => string | undefined;
+};
+
+const IMG = new Set(['IMAGE', 'VIDEO']);
+const DRAWN = new Set(['VECTOR', 'LINE', 'ELLIPSE', 'STAR', 'POLYGON', 'REGULAR_POLYGON', 'BOOLEAN_OPERATION']);
+const visible = (n: RN) => n.visible !== false && n.opacity !== 0;
+const kids = (n: RN) => ((n.children || []) as RN[]).filter(visible);
+const boxOf = (n: RN): Box | null => { const b = n.absoluteBoundingBox; return b ? { x: b.x, y: b.y, w: b.width, h: b.height } : null; };
+const area = (b: Box) => Math.max(0, b.w) * Math.max(0, b.h);
+const clip = (b: Box, f: Box): Box | null => { const x = Math.max(b.x, f.x), y = Math.max(b.y, f.y), r = Math.min(b.x + b.w, f.x + f.w), bt = Math.min(b.y + b.h, f.y + f.h); return r > x && bt > y ? { x, y, w: r - x, h: bt - y } : (b.h === 0 || b.w === 0) && r >= x && bt >= y ? { x, y, w: r - x, h: bt - y } : null; };
+const overlap = (a: Box, b: Box) => { const c = clip(a, b); return c ? area(c) : 0; };
+const hexOf = (c: { r: number; g: number; b: number }) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+const paint = (n: RN) => (n.fills || []).filter((f) => f.visible !== false && (f.opacity ?? 1) > 0);
+const hasImage = (n: RN) => paint(n).some((f) => IMG.has(f.type));
+const solidOf = (n: RN) => paint(n).find((f) => f.type === 'SOLID' && f.color);
+const stroked = (n: RN) => (n.strokes || []).some((s) => s.visible !== false) && (n.strokeWeight ?? 1) > 0;
+const isText = (n: RN) => n.type === 'TEXT' && !!(n.characters || '').trim();
+const words = (n: RN) => (n.characters || '').replace(/\u2028/g, '\n').trim();
+const uid = (s: string) => s.replace(/[^a-z0-9]/gi, '').slice(-12);
+
+/** The visible things inside a node, as the eye sees them: texts, pictures, drawn shapes, filled shapes */
+function leaves(n: RN, within: Box, out: { n: RN; b: Box; kind: 'text' | 'image' | 'drawn' | 'shape' }[] = []) {
+  for (const c of kids(n)) {
+    const b0 = boxOf(c); if (!b0) continue;
+    const b = clip(b0, within); if (!b) continue;
+    if (c.type === 'TEXT') { if (isText(c)) out.push({ n: c, b, kind: 'text' }); continue; }
+    if (hasImage(c)) out.push({ n: c, b, kind: 'image' });
+    else if (DRAWN.has(c.type)) out.push({ n: c, b, kind: 'drawn' });
+    else if ((c.type === 'RECTANGLE' || ((c.type === 'FRAME' || c.type === 'INSTANCE') && !kids(c).length)) && (solidOf(c) || stroked(c))) out.push({ n: c, b, kind: 'shape' });
+    if (c.children?.length && !DRAWN.has(c.type)) leaves(c, c.clipsContent ? clip(b, within) || b : within, out);
+  }
+  return out;
+}
+
+/** What a top-level piece of the page is */
+function classify(n: RN, page: Box): Kind {
+  if (n.type === 'TEXT') return isText(n) ? 'text' : 'empty';
+  const b0 = boxOf(n); if (!b0) return 'empty';
+  const b = clip(b0, page); if (!b) return 'empty';
+  const own = hasImage(n);
+  const ls = leaves(n, n.clipsContent || n.type !== 'GROUP' ? b : page);
+  const texts = ls.filter((l) => l.kind === 'text');
+  const imgs = ls.filter((l) => l.kind === 'image');
+  // Shapes that fill the container are its background; anything else drawn is part of a picture
+  const bg = (l: { b: Box }) => area(l.b) >= area(b) * 0.85;
+  const drawn = ls.filter((l) => l.kind === 'drawn' || (l.kind === 'shape' && !bg(l)));
+  if (!texts.length) return own || imgs.length ? 'image' : drawn.length ? 'graphic' : stroked(n) || solidOf(n) ? 'graphic' : 'empty';
+  if (own) return 'image';
+  const ks = kids(n).filter(hasContent);
+  if (ks.length && ks.every((k) => k.type === 'TEXT' || classifyStack(k))) return 'stack';
+  // A frame that only places things side by side (no fill or stroke of its own, nothing overlapping) is opened up
+  const styled = !!solidOf(n) || stroked(n) || ls.some((l) => l.kind === 'shape' && bg(l));
+  if (!styled && ks.length > 1) {
+    const bs = ks.map(boxOf).filter(Boolean) as Box[];
+    if (bs.every((a, i) => bs.every((c, j) => j <= i || overlap(a, c) < Math.min(area(a), area(c)) * 0.05))) return 'wrapper';
+  }
+  // Type set over a picture, or a picture drawn over type, is one picture (a title on a photo, a mockup, a "don't")
+  const pics = [...imgs, ...drawn];
+  if (texts.some((t) => pics.some((p) => overlap(t.b, p.b) >= area(t.b) * 0.3 || (p.n.type === 'LINE' && overlap(t.b, p.b) > 0)))) return 'image';
+  // Several pictures layered on each other: a collage
+  if (imgs.some((a, i) => imgs.some((c, j) => j > i && overlap(a.b, c.b) >= Math.min(area(a.b), area(c.b)) * 0.2))) return 'image';
+  // A component with pictures in it is artwork (a phone screen, a social post)
+  if ((n.type === 'INSTANCE' || n.type === 'COMPONENT') && imgs.length) return 'image';
+  return styled ? 'card' : 'wrapper';
+}
+/** Whether a node shows anything at all */
+function hasContent(n: RN): boolean {
+  if (n.type === 'TEXT') return isText(n);
+  if (hasImage(n) || DRAWN.has(n.type) || solidOf(n) || stroked(n)) return true;
+  return kids(n).some(hasContent);
+}
+/** A frame holding only text (in rows or stacks), with nothing drawn */
+function classifyStack(n: RN): boolean {
+  if (n.type === 'TEXT') return true;
+  if (hasImage(n) || solidOf(n) || stroked(n) || DRAWN.has(n.type)) return false;
+  const ks = kids(n).filter(hasContent); return ks.length > 0 && ks.every(classifyStack);
+}
+
+/** The pieces of the page: wrappers (frames that only position other things) are opened up */
+function pieces(nodes: RN[], page: Box, opts: FaithfulOpts, out: { n: RN; kind: Kind; b: Box }[] = [], depth = 0) {
+  for (const n of nodes) {
+    if (n.name.trim().startsWith('_')) continue;
+    if (n.type === 'TEXT' && opts.furniture?.has(words(n))) continue;
+    const kind = classify(n, page);
+    if (kind === 'empty') continue;
+    const b0 = boxOf(n)!; const b = clip(b0, page)!;
+    if (kind === 'wrapper' && depth < 6) { pieces(kids(n), page, opts, out, depth + 1); continue; }
+    // Tiny marks (dots, page furniture) aren't content
+    if ((kind === 'graphic' || kind === 'image') && area(b) < area(page) * 0.0015) continue;
+    out.push({ n, kind: kind === 'wrapper' ? 'card' : kind, b });
+  }
+  return out;
+}
+
+const CASES: Record<string, TextCase> = { UPPER: 'upper', LOWER: 'lower', TITLE: 'title', SMALL_CAPS: 'smallcaps', SMALL_CAPS_FORCED: 'smallcaps' };
+const ALIGNS: Record<string, TextStyle['align']> = { CENTER: 'center', RIGHT: 'right', JUSTIFIED: 'justify' };
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** A text's look, exactly as set in Figma (sizes in Figma pixels; the section scales them with its width) */
+function textStyle(n: RN, opts: FaithfulOpts, w?: number): TextStyle {
+  const s = n.style || {}; const f = solidOf(n);
+  const size = s.fontSize || 16;
+  const alpha = f ? Math.round((f.opacity ?? 1) * (f.color?.a ?? 1) * 100) : 100;
+  const out: TextStyle = { size: r2(size), font: (s.fontFamily && opts.fontRole?.(s.fontFamily)) || 'lp' };
+  if (s.fontWeight) out.weight = s.fontWeight;
+  if (f?.color) out.color = hexOf(f.color);
+  if (alpha < 100) out.alpha = alpha;
+  if (n.opacity !== undefined && n.opacity < 1) out.opacity = Math.round(n.opacity * 100);
+  if (s.lineHeightPx) out.leading = r2(s.lineHeightPx / size);
+  if (s.letterSpacing) out.tracking = Math.round((s.letterSpacing / size) * 1000) / 1000;
+  if (s.textCase && CASES[s.textCase]) out.case = CASES[s.textCase];
+  if (s.textAlignHorizontal && ALIGNS[s.textAlignHorizontal]) out.align = ALIGNS[s.textAlignHorizontal];
+  if (s.textDecoration === 'UNDERLINE') out.decoration = 'underline'; else if (s.textDecoration === 'STRIKETHROUGH') out.decoration = 'strike';
+  // Figma trims text boxes to the cap height and baseline: so does the web, where browsers can
+  const b = boxOf(n);
+  if (s.leadingTrim === 'CAP_HEIGHT' || (b && s.lineHeightPx && !/\n/.test(words(n)) && b.h < Math.min(s.lineHeightPx, size) * 0.9)) out.trim = true;
+  if (/\n/.test(words(n))) out.paraGap = Math.round(s.paragraphSpacing || 0);
+  // The width it wraps at (texts that hug their words keep no width, and wrap only where Figma breaks them)
+  if (w && s.textAutoResize !== 'WIDTH_AND_HEIGHT') out.w = Math.round(w);
+  return out;
+}
+
+type Part = { el: ItemEl; style?: TextStyle; gap: number; size?: number; visual?: Visual };
+
+/** The elements of a text stack or card, in order, with the space before each */
+function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0, out: Part[] = []): Part[] {
+  const push = (p: Part) => out.push(p);
+  if (n.type === 'TEXT') {
+    if (!isText(n) || opts.furniture?.has(words(n))) return out;
+    const b = boxOf(n)!;
+    push({ el: { id: 'e' + uid(n.id), kind: 'text', text: words(n) }, style: textStyle(n, opts, b.w), gap: gap0, size: n.style?.fontSize });
+    return out;
+  }
+  const ks = kids(n).filter((k) => hasContent(k) && !(k.type === 'RECTANGLE' && !hasImage(k)) && k.type !== 'LINE');
+  // A row of texts reads as one line ("Betty & the blissful boudoir")
+  if (n.layoutMode === 'HORIZONTAL' && ks.length > 1 && ks.every((k) => k.type === 'TEXT')) {
+    const first = [...ks].filter(isText).sort((a, b) => words(b).length - words(a).length)[0]; if (!first) return out;
+    const b = boxOf(n)!;
+    push({ el: { id: 'e' + uid(n.id), kind: 'text', text: ks.map(words).filter(Boolean).join(' ') }, style: textStyle(first, opts, b.w), gap: gap0, size: first.style?.fontSize });
+    return out;
+  }
+  const auto = n.layoutMode === 'VERTICAL';
+  const order = auto ? ks : [...ks].sort((a, b) => (boxOf(a)?.y || 0) - (boxOf(b)?.y || 0) || (boxOf(a)?.x || 0) - (boxOf(b)?.x || 0));
+  let prevBottom: number | null = null;
+  order.forEach((k, i) => {
+    const b = boxOf(k); if (!b) return;
+    const g = i === 0 ? gap0 : auto ? n.itemSpacing || 0 : Math.max(0, b.y - (prevBottom ?? b.y));
+    prevBottom = b.y + b.h;
+    const kind = k.type === 'TEXT' ? 'text' : classify(k, page);
+    if (kind === 'text' || kind === 'stack' || kind === 'wrapper' || kind === 'card') { partsOf(k, page, opts, itemId, g, out); return; }
+    if (kind === 'image' || kind === 'graphic') {
+      const id = 'e' + uid(k.id);
+      const graphic = kind === 'graphic';
+      push({ el: { id, kind: 'frame', look: { fill: { type: 'image', media: { path: '', w: Math.round(b.w), h: Math.round(b.h), kind: graphic ? 'graphic' : 'photo', nodeId: k.id } }, fit: graphic ? 'fit' : 'fill', ratio: ratioOf(b.w, b.h) } }, gap: g,
+        visual: { nodeId: k.id, kind: graphic ? 'graphic' : 'photo', w: Math.round(b.w), h: Math.round(b.h), share: area(b) / area(page), item: itemId } });
+    }
+  });
+  return out;
+}
+
+/** Grid columns fitted to the page's own edges: the fewest columns that put every picture's edges and every text's
+ *  left edge on a column line */
+function fitColumns(ps: { kind: Kind; b: Box }[], left: number, A: number) {
+  const rigid = (k: Kind) => k === 'image' || k === 'graphic' || k === 'card';
+  // The gutter: the narrowest gap between two pieces side by side, where the left one has a fixed right edge
+  let g = Infinity;
+  for (const a of ps) for (const c of ps) {
+    if (a === c || !rigid(a.kind)) continue;
+    const gap = c.b.x - (a.b.x + a.b.w);
+    const vOver = Math.min(a.b.y + a.b.h, c.b.y + c.b.h) - Math.max(a.b.y, c.b.y);
+    if (gap >= 0 && vOver > 0) g = Math.min(g, gap);
+  }
+  if (!Number.isFinite(g) || g > A * 0.06) g = Math.round(A * 0.012);
+  const tol = A * 0.015;
+  let best: { n: number; err: number; place: { s: number; e: number }[] } | null = null;
+  for (let n = 1; n <= 24; n++) {
+    const step = (A + g) / n;
+    let err = 0, worst = 0;
+    const place = ps.map((p) => {
+      const l = p.b.x - left, r = p.b.x + p.b.w - left;
+      const s = Math.max(0, Math.min(n - 1, Math.round(l / step)));
+      let e = Math.round((r + g) / step);
+      if (!rigid(p.kind)) e = Math.max(s + 1, Math.ceil((r + g) / step - 0.15)); // text may stop short of its column's edge
+      e = Math.max(s + 1, Math.min(n, e));
+      const el = Math.abs(s * step - l), er = rigid(p.kind) ? Math.abs(e * step - g - r) : Math.max(0, r - (e * step - g));
+      err += el + er; worst = Math.max(worst, el, er);
+      return { s, e };
+    });
+    if (worst <= tol) return { n, g, place };
+    if (!best || err < best.err) best = { n, err, place };
+  }
+  return { n: best!.n, g, place: best!.place };
+}
+
+/** Rows: pieces that start at the same height share a row; the space between rows is kept */
+function fitRows(ps: { b: Box }[]) {
+  const tops: number[] = [];
+  for (const p of [...ps].sort((a, b) => a.b.y - b.b.y)) if (!tops.length || p.b.y - tops[tops.length - 1] > 12) tops.push(p.b.y);
+  const startOf = (p: { b: Box }) => tops.reduce((k, t, i) => (p.b.y >= t - 12 ? i : k), 0);
+  const span = (p: { b: Box }) => { const s = startOf(p); let e = s; for (let i = s + 1; i < tops.length; i++) if (tops[i] < p.b.y + p.b.h - 12) e = i; return e - s + 1; };
+  const gaps = tops.map((t, k) => {
+    if (!k) return 0;
+    const ending = ps.filter((p) => startOf(p) + span(p) - 1 === k - 1);
+    return ending.length ? Math.max(0, Math.round(t - Math.max(...ending.map((p) => p.b.y + p.b.h)))) : 0;
+  });
+  return { startOf, span, gaps };
+}
+
+export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: Omit<Block, 'original'>; visuals: Visual[] } | null {
+  const f = frame as RN;
+  const page = boxOf(f); if (!page) return null;
+  const ps = pieces(kids(f), page, opts);
+  if (!ps.length) return null;
+  // A picture filling the page with type over it is a cover: left to the cover reader
+  if (ps.some((p) => (p.kind === 'image' || p.kind === 'graphic') && area(p.b) >= area(page) * 0.55)) return null;
+
+  // The content area: the page's margins, kept even on both sides
+  const minX = Math.min(...ps.map((p) => p.b.x)), maxX = Math.max(...ps.map((p) => p.b.x + p.b.w));
+  const margin = Math.max(0, Math.min(minX - page.x, page.x + page.w - maxX));
+  const left = page.x + margin, A = page.w - margin * 2;
+  const cols = fitColumns(ps, left, A);
+  const rows = fitRows(ps);
+
+  const visuals: Visual[] = [];
+  const styles: Record<string, TextStyle> = {};
+  const sizes = ps.flatMap((p) => (p.n.type === 'TEXT' ? [p.n.style?.fontSize || 16] : leaves(p.n, p.b).filter((l) => l.kind === 'text').map((l) => l.n.style?.fontSize || 16))).sort((a, b) => a - b);
+  const median = sizes[Math.floor(sizes.length / 2)] || 16;
+  const items: BlockItem[] = ps.map((p, i) => {
+    const id = 'f' + uid(p.n.id);
+    const place = cols.place[i];
+    const at = { col: place.s + 1, w: place.e - place.s, row: rows.startOf(p) + 1, h: rows.span(p) };
+    if (p.kind === 'image' || p.kind === 'graphic') {
+      const graphic = p.kind === 'graphic';
+      visuals.push({ nodeId: p.n.id, kind: graphic ? 'graphic' : 'photo', w: Math.round(p.b.w), h: Math.round(p.b.h), share: area(p.b) / area(page), item: id });
+      return { id, ...at, gap: 0, align: { y: 'start' }, name: p.n.name,
+        els: [{ id: 'e' + uid(p.n.id), kind: 'frame', look: { fill: { type: 'image', media: { path: '', w: Math.round(p.b.w), h: Math.round(p.b.h), kind: graphic ? 'graphic' : 'photo', nodeId: p.n.id } }, fit: graphic ? 'fit' : 'fill', ratio: ratioOf(p.b.w, p.b.h), ...(typeof p.n.cornerRadius === 'number' && p.n.cornerRadius ? { radius: p.n.cornerRadius } : {}) } }] };
+    }
+    const parts = partsOf(p.n, page, opts, id);
+    for (const v of parts) if (v.visual) visuals.push(v.visual);
+    // The space between elements: the most common gap, with spacers where Figma's spacing differs
+    const gs = parts.slice(1).map((x) => Math.round(x.gap));
+    const common = gs.length ? [...gs].sort((a, b) => gs.filter((x) => x === b).length - gs.filter((x) => x === a).length || a - b)[0] : 0;
+    const els: ItemEl[] = [];
+    parts.forEach((x, k) => {
+      if (k > 0 && Math.round(x.gap) - common > 2) els.push({ id: `s${uid(x.el.id)}`, kind: 'spacer', size: Math.round(x.gap) - common });
+      // Labels, headlines and text, for search and the brand chat; the look comes from the style either way
+      const big = (x.size || 0) >= median * 1.5;
+      const next = parts[k + 1];
+      const el: ItemEl = x.el.kind === 'text' ? { ...x.el, kind: big ? 'heading' : next?.el.kind === 'text' && (x.el.text || '').length <= 60 && parts.length > 1 && k === 0 ? 'label' : 'text' } : x.el;
+      els.push(el);
+      if (x.style) styles[`${id}.${el.id}`] = x.style;
+    });
+    const item: BlockItem = { id, ...at, els, gap: common, align: { y: 'start' }, name: p.n.name };
+    if (p.kind === 'card') {
+      const n = p.n;
+      const bgShape = leaves(n, p.b).find((l) => l.kind === 'shape' && area(l.b) >= area(p.b) * 0.85)?.n;
+      const fill = solidOf(n) || (bgShape && solidOf(bgShape));
+      const stroke = stroked(n) ? n : bgShape && stroked(bgShape) ? bgShape : undefined;
+      const sc = stroke && (stroke.strokes || []).find((s) => s.visible !== false && s.color);
+      const fa = fill ? Math.round((fill.opacity ?? 1) * 100) : 100;
+      item.look = {
+        ...(fill?.color ? { fill: { type: 'colour' as const, colour: hexOf(fill.color) }, ...(fa < 100 ? { fillAlpha: fa } : {}) } : {}),
+        ...(sc?.color ? { stroke: { colour: hexOf(sc.color), width: stroke!.strokeWeight ?? 1 }, ...((sc as { opacity?: number }).opacity !== undefined && (sc as { opacity?: number }).opacity! < 1 ? { strokeAlpha: Math.round((sc as { opacity?: number }).opacity! * 100) } : {}) } : {}),
+        ...(typeof n.cornerRadius === 'number' && n.cornerRadius ? { radius: n.cornerRadius } : {})
+      };
+      // Padding: auto layout's own, or how far in the content starts
+      const inner = (n.layoutMode && n.layoutMode !== 'NONE') ? n : kids(n).find((k) => k.layoutMode && k.layoutMode !== 'NONE' && area(boxOf(k) || { x: 0, y: 0, w: 0, h: 0 }) >= area(p.b) * 0.6);
+      const ib = inner && boxOf(inner);
+      const pad = inner && ib ? (inner.paddingTop ?? 0) + (ib.y - p.b.y) : (() => { const ts = leaves(n, p.b).filter((l) => l.kind === 'text'); return ts.length ? Math.min(...ts.map((t) => Math.min(t.b.x - p.b.x, t.b.y - p.b.y))) : 0; })();
+      item.pad = Math.max(0, Math.round(pad));
+      // A card keeps its height when its words don't fill it
+      item.look.ratio = ratioOf(p.b.w, p.b.h);
+    }
+    return item;
+  });
+  if (!items.some((it) => it.els?.length)) return null;
+
+  const block: Omit<Block, 'original'> = {
+    id: frame.id, source: frame.id, kind: 'grid', layout: 'bento', box: 'none', media: [],
+    gridCols: cols.n, gapX: Math.round(cols.g), gapY: 0, rowGaps: rows.gaps, dw: Math.round(A),
+    items, styles
+  };
+  return { block, visuals };
+}

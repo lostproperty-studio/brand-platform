@@ -56,7 +56,8 @@ export function fontFaceCss(fonts: ProjectFont[], urls: Record<string, string>) 
       if (src) rules.push(`@font-face { font-family: "${family}"; src: ${src}; font-weight: ${pick[0].weight}; font-style: ${pick[0].style}; font-display: swap; }`);
     }
   }
-  const vars = fonts.map((f) => `--font-${f.role}: "brand-${f.role}", ${JSON.stringify(f.name || 'sans-serif')}, sans-serif;`).join(' ');
+  // A typeface without its files (and not installed on the viewer's machine) falls back to the platform's own
+  const vars = fonts.map((f) => `--font-${f.role}: "brand-${f.role}", ${JSON.stringify(f.name || 'sans-serif')}, 'KMR Waldenburg', sans-serif;`).join(' ');
   return rules.join('\n') + (vars ? `\n:root { ${vars} }` : '');
 }
 

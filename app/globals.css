@@ -6151,3 +6151,15 @@ body.wb-dragging, body.wb-dragging * { cursor: grabbing !important; user-select:
 .nw-mark { display: inline-flex; width: 40px; height: 28px; margin-bottom: 4px; }
 .nw-mark svg { width: 100%; height: 100%; }
 .nw-mark.sm { width: 23px; height: 16px; margin: 0; flex: none; }
+
+/* Text sized in the editor or brought in from Figma: its paragraphs take that size and leading, not the defaults */
+.gi-body[style*="font-size"] > p, .gb-body[style*="font-size"] > p, .gc-body[style*="font-size"] > p { font-size: inherit; }
+.gi-body[style*="line-height"] > p, .gb-body[style*="line-height"] > p, .gc-body[style*="line-height"] > p { line-height: inherit; }
+/* Sections rebuilt exactly from a Figma page: Figma's pixels scale with the section's width */
+.gb-dw { container-type: inline-size; }
+.gb-dw .gb-grid { row-gap: 0; align-items: start; }
+.gb-dw .gi > .gi-el > [style*="width"] { max-width: 100%; }
+@media (max-width: 760px) {
+  .gb-dw .gb-grid { grid-template-rows: none !important; row-gap: 20px; }
+  .gb-dw .gi > .gi-el > [style*="width"] { width: auto !important; }
+}
