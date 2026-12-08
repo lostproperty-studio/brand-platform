@@ -6208,3 +6208,14 @@ body.wb-dragging, body.wb-dragging * { cursor: grabbing !important; user-select:
 .fl-r > .gi-el:has(> .tw-fill), .fr.holds.fl-r > .gi-el:has(> .tw-fill) { flex: 1 1 0; }
 .fl-r > .gi-el:has(> .tw-hug), .fl-r > .gi-el:has(> .tw-fixed) { flex: none; }
 .gi-el:has(> .tw-hug) { max-width: 100%; }
+
+/* The 12-column grid (Labs): margins inside the section, square rows, pictures filling their place */
+.gb-g12 { container-type: inline-size; }
+.gb-g12 .gb-grid { margin-inline: var(--g12-mx); grid-auto-flow: row; gap: var(--gap); }
+.gb-g12 .gb-grid > .gi { min-width: 0; }
+.gb-g12 .gb-grid > .gi[data-slot="image"] { display: flex; flex-direction: column; }
+.gb-g12 .gb-grid > .gi[data-slot="image"] > .gi-el.gi-media { flex: 1; min-height: 0; display: flex; }
+.gb-g12 .gb-grid > .gi[data-slot="image"] > .gi-el.gi-media > * { flex: 1; min-height: 0; }
+.gb-g12 .gb-grid > .gi[data-slot="image"] img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (max-width: 760px) { .gb-g12 .gb-grid { margin-inline: 0; } .gb-g12 .gb-grid > .gi[data-slot="image"] { aspect-ratio: var(--ar); } }
+.pd3-g { --g12-m: 0; }

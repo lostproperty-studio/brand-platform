@@ -68,6 +68,8 @@ const GROUPS: LayoutGroup[] = ['Text', 'Text beside', 'Columns and grids', 'Imag
 /** The layout a section has: the one it was made with, while it still fits what it's made of, else worked out from that */
 export function layoutOf(b: Block): SectionLayout | null {
   const def = b.layout ? LAYOUTS.find((x) => x.id === b.layout) : undefined;
+  // On the 12-column grid: the layout it was last given (the content may have been moved since)
+  if (b.g12) return def ? def.id : null;
   // Rebuilt exactly from Figma: the layout it was matched to, whatever it's built from
   if (b.dw && b.items?.length) return def && def.id !== 'bento' ? def.id : closestLayout(b.items);
   if (def && def.make().kind === b.kind && !!def.make().aside === !!b.aside) {
@@ -85,7 +87,7 @@ export function layoutOf(b: Block): SectionLayout | null {
   if (b.kind === 'text') return b.aside ? 'aside-long' : 'text';
   return null;
 }
-export const layoutLabel = (b: Block) => { const l = layoutOf(b); return l ? LAYOUTS.find((x) => x.id === l)!.label : KINDS.find(([k]) => k === b.kind)?.[1] || 'Section'; };
+export const layoutLabel = (b: Block) => { const l = layoutOf(b); if (b.g12 && !l) return 'Freeform'; return l ? LAYOUTS.find((x) => x.id === l)!.label : KINDS.find(([k]) => k === b.kind)?.[1] || 'Section'; };
 
 /** A new section in a layout: a headline (and, where the layout has one, an introduction), then the layout's content */
 export function newSection(layout: SectionLayout): Partial<Block> {

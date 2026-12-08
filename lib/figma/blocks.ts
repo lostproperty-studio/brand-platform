@@ -61,6 +61,7 @@ export type ItemEl = { id: string; kind: 'label' | 'heading' | 'text' | 'image' 
   /** The frame element it sits in, when it's inside a frame inside the frame */ parent?: string };
 export type BlockItem = { id: string; label?: string; heading?: string; body?: string; media?: BlockMedia; w?: number; h?: number;
   /** Grid: the column and row it starts on (1-based), when placed exactly as in Figma; otherwise it flows */ col?: number; row?: number;
+  /** On the 12-column grid: the kind of place it holds in a layout (headline, words, picture, frame, caption) */ slot?: 'head' | 'text' | 'image' | 'card' | 'caption';
   /** When set, the box's content as a free list of elements (added with the adding bar), instead of the fixed fields */
   els?: ItemEl[];
   /** How the content sits in the box (overrides the section's setting), and the space between its elements in pixels */
@@ -103,6 +104,8 @@ export type Block = {
   dw?: number;
   /** Grid placed exactly: the space before each row, in Figma pixels (the first is 0) */
   rowGaps?: number[];
+  /** On the 12-column grid (Labs): a freeform grid of 12 columns and square rows, with the guide's margin and gutter */
+  g12?: boolean;
   /** Grid: number of columns (default 6) and row height */
   gridCols?: number; rowH?: 's' | 'm' | 'l'; gap?: 's' | 'm' | 'l';
   /** Exact spacing in pixels, set in the design panel: between columns, between rows, and inside each box */

@@ -10,6 +10,7 @@ import { LayoutPicker, convertSection, layoutLabel, layoutOf, newSection } from 
 import type { SectionLayout } from '@/lib/figma/blocks';
 import { CHAPTER, Shortcuts, Toolbar, type Sel, type ToolbarFont } from '@/components/GuideDock';
 import { SpaceCtl, StylesWindow } from '@/components/GuideStyles';
+import { newGridSection, onGrid, placeOnGrid } from '@/lib/grid12';
 import { CreativeDirector } from '@/components/CreativeDirector';
 import { IconPicker } from '@/components/IconPicker';
 import { MultiPanel, type MultiItem } from '@/components/MultiPanel';
@@ -89,7 +90,7 @@ const secNo = (blocks: Block[], b: Block) => (b.hidden ? '–' : String(blocks.f
 /** Pictures in frames, everywhere, as frames filled with the picture */
 const unify = (g: Guide | null): Guide | null => { if (!g) return g; let changed = false; const chapters = g.chapters.map((c) => { const blocks = c.blocks.map((b) => { const n = unifyImages(b); if (n !== b) changed = true; return n; }); return blocks.some((b, k) => b !== c.blocks[k]) ? { ...c, blocks } : c; }); return changed ? { ...g, chapters } : g; };
 
-export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, fontCss, fonts: initialFonts = [], tier, colours = [], logoUrl = null, home, me = null, textGroups = false }: { /** Labs: texts grouped in auto layout frames (⌘G) */ textGroups?: boolean; me?: Me | null; home?: HomeData; projectId: string; slug: string; guide: Guide | null; content: Record<string, unknown>; thumbs: Record<string, string>; fontCss: string; fonts?: ProjectFont[]; tier?: Tier; colours?: { name: string; hex: string }[]; logoUrl?: string | null }) {
+export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, fontCss, fonts: initialFonts = [], tier, colours = [], logoUrl = null, home, me = null, textGroups = false, grid12 = false }: { /** Labs: texts grouped in auto layout frames (⌘G) */ textGroups?: boolean; /** Labs: new layouts placed on the 12-column grid */ grid12?: boolean; me?: Me | null; home?: HomeData; projectId: string; slug: string; guide: Guide | null; content: Record<string, unknown>; thumbs: Record<string, string>; fontCss: string; fonts?: ProjectFont[]; tier?: Tier; colours?: { name: string; hex: string }[]; logoUrl?: string | null }) {
   // Typefaces: only those uploaded to the project. A new one uploaded from the toolbar is loaded straight away.
   const [fonts, setFonts] = useState(initialFonts);
   const [liveFontCss, setLiveFontCss] = useState('');
@@ -471,12 +472,12 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
   };
   const insertLayout = (i: number, layout: SectionLayout) => {
     if (!ch) return;
-    const b = { id: 'b-' + uid(), media: [], edited: true, ...newSection(layout) } as Block;
+    const b = { id: 'b-' + uid(), media: [], edited: true, ...(grid12 && onGrid(layout) ? newGridSection(layout) : newSection(layout)) } as Block;
     const l = [...ch.blocks]; l.splice(i, 0, b); setBlocks(l); setPicker(null); setSel({ block: b.id });
     setTimeout(() => document.querySelector(`[data-block="${b.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
     return b;
   };
-  const changeLayout = (id: string, layout: SectionLayout) => { const b = ch?.blocks.find((x) => x.id === id); if (b) editBlock(id, { ...convertSection(b, layout), edited: true }); setPicker(null); };
+  const changeLayout = (id: string, layout: SectionLayout) => { const b = ch?.blocks.find((x) => x.id === id); if (b) editBlock(id, { ...(grid12 && onGrid(layout) ? placeOnGrid(b, layout) : convertSection(b, layout)), edited: true }); setPicker(null); };
   const insertAt = (i: number, kind: BlockKind) => {
     if (!ch) return;
     setPicker(null);
@@ -1267,7 +1268,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
 
         {chId === HOME && home ? <HomeEditor projectId={projectId} home={home} colours={colours} fonts={toolbarFonts(fonts)} sys={sys} openStyles={(focus) => setStylesOpen({ focus })} chapters={g.chapters.filter((c) => !c.hidden && !c.removed).map((c) => c.title)} />
           : null}
-        {chId === HOME && home && stylesOpen ? <StylesWindow sys={sys} auto={autoSys} setSys={setSysKey} fonts={toolbarFonts(fonts)} colours={colours} focus={stylesOpen.focus} onAddFont={(then) => setFontAsk(() => then)} onClose={() => setStylesOpen(null)} /> : null}
+        {chId === HOME && home && stylesOpen ? <StylesWindow grid={grid12} sys={sys} auto={autoSys} setSys={setSysKey} fonts={toolbarFonts(fonts)} colours={colours} focus={stylesOpen.focus} onAddFont={(then) => setFontAsk(() => then)} onClose={() => setStylesOpen(null)} /> : null}
         {ch ? <div className="ve-main">
           <Toolbar sel={sel} setSel={setSel} ch={ch} setBlocks={setBlocks} editBlock={editBlock} undo={() => step('undo')} redo={() => step('redo')} canUndo={past.current.length > 0} canRedo={future.current.length > 0} onStyles={() => setStylesOpen({})} onKeys={() => setKeysOpen(true)} onLayout={(b) => setPicker({ convert: b.id })}
             onDelete={(b) => { if (b.source) editBlock(b.id, { hidden: true }); else setBlocks(ch.blocks.filter((x) => x.id !== b.id)); setSel(null); }}
@@ -1312,7 +1313,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
                   </div> : null}
                   <div className="ve-slide-label">
                     <span className="n">{secNo(ch.blocks, b)}</span>
-                    {layoutOf(b) ? <button className="ve-slide-lay" onClick={() => { setSel({ block: b.id }); setPicker({ convert: b.id }); }} aria-label={`Layout: ${layoutLabel(b)}. Change layout`}>{layoutLabel(b)}<ChevronDown size={12} strokeWidth={2} aria-hidden /></button> : <span>{layoutLabel(b)}</span>}
+                    {layoutOf(b) || b.g12 ? <button className="ve-slide-lay" onClick={() => { setSel({ block: b.id }); setPicker({ convert: b.id }); }} aria-label={`Layout: ${layoutLabel(b)}. Change layout`}>{layoutLabel(b)}<ChevronDown size={12} strokeWidth={2} aria-hidden /></button> : <span>{layoutLabel(b)}</span>}
                     {b.hidden ? <span className="ve-slide-hid">Hidden</span> : null}
                     {(() => { const n = comments.list.filter((c) => c.block === b.id && !c.resolved_at).length; return n ? <button type="button" className="ve-slide-cm" onClick={() => { setCommentsOpen({ only: b.id }); setHistoryOpen(false); }} aria-label={`${n} comment${n === 1 ? '' : 's'} on this section`}><MessageSquare size={12} strokeWidth={2} aria-hidden />{n}</button> : null; })()}
                   </div>
@@ -1379,7 +1380,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
           return <MultiPanel items={items} sys={sys} fonts={toolbarFonts(fonts)} palette={colours} openStyles={(focus) => setStylesOpen({ focus })} setText={setText} setLook={setLook} onDelete={delAll} onAddFont={(then) => setFontAsk(() => then)} />;
         })() : null}
         {ch && multi.length < 2 ? <Inspector onAddToBox={addToBox} sel={sel} setSel={setSel} ch={ch} colours={colours} editBlock={editBlock} pickImage={pickImage} sys={sys} setSys={setSysKey} openStyles={(focus) => setStylesOpen({ focus })} setChStyle={setChStyle} onFill={fillWithAi} filling={filling} onDelete={deleteSelection} onIcon={(block, item, replace) => setIconAt({ block, item, replace })} onMake={(block, target, aspect) => setMakeFor({ block, target, aspect })} fonts={toolbarFonts(fonts)} onAddFont={(then) => setFontAsk(() => then)} /> : null}
-        {stylesOpen ? <StylesWindow sys={sys} auto={autoSys} setSys={setSysKey} fonts={toolbarFonts(fonts)} colours={colours} focus={stylesOpen.focus} onAddFont={(then) => setFontAsk(() => then)} onClose={() => setStylesOpen(null)} /> : null}
+        {stylesOpen ? <StylesWindow grid={grid12} sys={sys} auto={autoSys} setSys={setSysKey} fonts={toolbarFonts(fonts)} colours={colours} focus={stylesOpen.focus} onAddFont={(then) => setFontAsk(() => then)} onClose={() => setStylesOpen(null)} /> : null}
         {keysOpen ? <Shortcuts onClose={() => setKeysOpen(false)} /> : null}
         {makeFor ? <MakeDialog onMake={make} onClose={() => setMakeFor(null)} aspect={makeFor.aspect} /> : null}
         {iconAt && g ? <IconPicker set={g.icons?.set || 'lucide'} onSet={(set) => { if (set !== (g.icons?.set || 'lucide') && set !== 'custom') commit({ ...(latest.current || g), icons: { set } }); }} onPick={putIcon} onClose={() => setIconAt(null)} /> : null}

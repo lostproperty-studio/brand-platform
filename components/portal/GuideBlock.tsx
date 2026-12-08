@@ -12,6 +12,12 @@ import { isAuto, kidsOf } from '@/lib/frames';
 // presents in containers) are held in a panel or box. Pages are never shown as pictures of the slide.
 
 const lum = (hex?: string) => { if (!hex || !/^#[0-9A-F]{6}$/i.test(hex)) return 1; const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+// The 12-column grid: the guide's margin and gutter are pixels of a 1440 frame, scaled with the section; a row is as
+// tall as a column is wide (and grows if its words need more)
+const G12_U = '100cqw / 1440';
+const G12_VARS = { ['--gcols' as string]: '12', ['--gap' as string]: `calc(var(--g12-g, 10) * ${G12_U})`, ['--g12-mx' as string]: `calc(var(--g12-m, 96) * ${G12_U})`,
+  ['--row' as string]: `calc((100cqw - 2 * var(--g12-m, 96) * ${G12_U} - 11 * var(--g12-g, 10) * ${G12_U}) / 12)` } as React.CSSProperties;
+
 export const textOn = (hex: string) => (lum(hex) > 0.6 ? '#000' : '#fff');
 const GAP_COL = { s: '10px', m: '20px', l: '40px' }, GAP_GRID = { s: '6px', m: '12px', l: '24px' }, ROW_H = { s: '44px', m: '64px', l: '96px' };
 const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return `RGB ${n >> 16} ${(n >> 8) & 255} ${n & 255}`; };
@@ -219,7 +225,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     // Hidden frames stay in the editor (faded) but aren't shown to the client
     const items = edit ? b.items || [] : (b.items || []).filter((x) => !x.hidden);
     const f = b.flow || {};
-    const cols = Math.max(1, Math.min(6, b.cols || items.length || 2)), gcols = b.gridCols || 6;
+    const cols = Math.max(1, Math.min(6, b.cols || items.length || 2)), gcols = b.g12 ? 12 : b.gridCols || 6;
     // Placed exactly: each row hugs its content, with Figma's space between rows as rows of their own
     const placed = b.kind === 'grid' && items.some((x) => x.col || x.row);
     const rowGaps = placed && b.rowGaps?.length ? b.rowGaps.map((g, k) => (k ? `${px(g)} auto` : 'auto')).join(' ') : undefined;
@@ -229,15 +235,15 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     const flowCls = f.dir === 'col' ? 'col' : f.dir === 'row' || f.wrap === false || items.length <= cols ? 'row' : 'wrap';
     const itxt = (i: number, f: 'label' | 'heading' | 'body', v: string | undefined, el0: El) => { const key = `${items[i].id}.${f}`; const tp = st(key); const el = { ...el0, style: tp.style, className: tp.className ? `${el0.className} ${tp.className}` : el0.className, key }; return edit?.itemText ? edit.itemText(i, f, v, el) : !v ? null : el.multiline ? <Paras text={v} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}>{v}</p>; };
     return (
-      <section className={'gb gb-items' + asideCls + (b.dw ? ' gb-dw' : '') + ' ' + tone} style={boxVars}>
-        {(b.aside ? aside : parts)(['head', 'body', 'items', 'media'], { head: edit || b.heading || b.eyebrow ? head : null, body: edit || b.body ? body('gb-body gb-intro') : null, media: media.length ? mediaEl : null, items: <>
-        <div className={'gb-' + b.kind + ' bx-' + (b.box || 'none') + (b.kind === 'columns' ? ` fl-${flowCls} fw-${f.width || 'equal'} fh-${f.height || 'fill'} ia-${f.align || 'start'}` : '')} style={{ ...(b.kind === 'columns' ? { ['--cols' as string]: String(cols), ['--gap' as string]: b.gapX !== undefined ? `${b.gapX}px` : f.gap ? GAP_COL[f.gap] : `var(--sp-box-gap, ${GAP_COL.m})` } : { ['--gcols' as string]: String(gcols), ['--row' as string]: b.dw ? '0px' : ROW_H[b.rowH || 'm'], ['--gap' as string]: b.gapX !== undefined ? px(b.gapX) : b.gap ? GAP_GRID[b.gap] : `var(--sp-box-gap, ${GAP_GRID.m})`, ...(rowGaps ? { gridTemplateRows: rowGaps } : {}) }), ...(b.gapY !== undefined ? { ['--rgap' as string]: px(b.gapY) } : {}), ...(b.pad !== undefined ? { ['--pad' as string]: `${b.pad}px` } : {}) }}>
+      <section className={'gb gb-items' + asideCls + (b.dw ? ' gb-dw' : '') + (b.g12 ? ' gb-g12' : '') + ' ' + tone} style={boxVars}>
+        {(b.aside ? aside : parts)(['head', 'body', 'items', 'media'], { head: !b.g12 && (edit || b.heading || b.eyebrow) ? head : null, body: !b.g12 && (edit || b.body) ? body('gb-body gb-intro') : null, media: media.length ? mediaEl : null, items: <>
+        <div className={'gb-' + b.kind + ' bx-' + (b.box || 'none') + (b.kind === 'columns' ? ` fl-${flowCls} fw-${f.width || 'equal'} fh-${f.height || 'fill'} ia-${f.align || 'start'}` : '')} style={b.g12 ? G12_VARS : { ...(b.kind === 'columns' ? { ['--cols' as string]: String(cols), ['--gap' as string]: b.gapX !== undefined ? `${b.gapX}px` : f.gap ? GAP_COL[f.gap] : `var(--sp-box-gap, ${GAP_COL.m})` } : { ['--gcols' as string]: String(gcols), ['--row' as string]: b.dw ? '0px' : ROW_H[b.rowH || 'm'], ['--gap' as string]: b.gapX !== undefined ? px(b.gapX) : b.gap ? GAP_GRID[b.gap] : `var(--sp-box-gap, ${GAP_GRID.m})`, ...(rowGaps ? { gridTemplateRows: rowGaps } : {}) }), ...(b.gapY !== undefined ? { ['--rgap' as string]: px(b.gapY) } : {}), ...(b.pad !== undefined ? { ['--pad' as string]: `${b.pad}px` } : {}) }}>
           {items.map((it, i) => {
             const m = it.media && urls[it.media.path] ? it.media : undefined;
             const pic = m ? <img src={urls[m.path]} alt="" loading="lazy" /> : null;
             const onlyImage = !!m && !it.label && !it.heading && !it.body && !it.els && !edit;
             return (
-              <div key={it.id} data-item={edit ? i : undefined} className={'gi' + (onlyImage ? ' gi-img' : '') + (m ? ' has-img' : '') + (it.box && it.box !== (b.box || 'none') ? ' ibx-' + it.box : '') + alignCls(it)} style={{ ...(b.kind === 'grid' ? cell(it) : { ['--w' as string]: String(Math.min(cols, it.w || 1)) }), ...gapVar(it), ...sizeOf(it) }}>
+              <div key={it.id} data-item={edit ? i : undefined} data-slot={b.g12 ? it.slot : undefined} className={'gi' + (onlyImage ? ' gi-img' : '') + (m ? ' has-img' : '') + (it.box && it.box !== (b.box || 'none') ? ' ibx-' + it.box : '') + alignCls(it)} style={{ ...(b.kind === 'grid' ? cell(it) : { ['--w' as string]: String(Math.min(cols, it.w || 1)) }), ...(b.g12 ? { ['--ar' as string]: `${it.w || 1} / ${it.h || 1}` } : {}), ...gapVar(it), ...sizeOf(it) }}>
                 {edit?.itemBar ? edit.itemBar(i, it) : null}
                 {fillMedia(it.look) ? <FrameMedia look={it.look} urls={urls} className="gi-bg" /> : null}
                 {(b.kind === 'columns' || b.kind === 'grid') && edit?.insertItem ? <>{edit.insertItem(i, 'before')}{i === items.length - 1 ? edit.insertItem(i + 1, 'after') : null}</> : null}

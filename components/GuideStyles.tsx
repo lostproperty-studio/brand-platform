@@ -1,4 +1,5 @@
 'use client';
+import { GRID_DEFAULT } from '@/lib/grid12';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, Minus, Plus, RotateCcw, Upload, X } from 'lucide-react';
 import type { TextCase } from '@/lib/figma/blocks';
@@ -76,19 +77,20 @@ export function TypePick({ sys, value, auto, set, onEdit }: { sys: GuideSystem; 
   </div>;
 }
 
-export function StylesWindow({ sys, setSys, fonts, colours, auto, focus, onAddFont, onClose }: {
+export function StylesWindow({ sys, setSys, fonts, colours, auto, focus, onAddFont, onClose, grid = false }: {
+  /** Labs: the 12-column grid's margin and gutter */ grid?: boolean;
   sys: GuideSystem; setSys: (s: GuideSystem, key?: string) => void; fonts: ToolbarFont[]; colours: { name: string; hex: string }[];
   /** The styles as the guidelines give them, to reset to */ auto: GuideSystem; focus?: TypeId | null; onAddFont: (then: (role: string) => void) => void; onClose: () => void;
 }) {
   const [edit, setEdit] = useState<TypeId | null>(focus || null);
-  const [tab, setTab] = useState<'type' | 'space'>('type');
+  const [tab, setTab] = useState<'type' | 'space' | 'grid'>('type');
   useEffect(() => { if (focus) { setEdit(focus); setTab('type'); } }, [focus]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (edit) setEdit(null); else onClose(); } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [edit, onClose]);
   const setType = (id: TypeId, p: Partial<TypeDef>, key?: string) => setSys({ ...sys, edited: true, type: { ...sys.type, [id]: { ...sys.type[id], ...p } } }, key && `ts:${id}:${key}`);
   const d = edit ? sys.type[edit] : null;
   const font = d ? fonts.find((f) => f.role === d.font) : undefined;
   const weights = font?.weights.length ? font.weights : [300, 400, 500, 600, 700];
-  const changed = JSON.stringify(sys.type) !== JSON.stringify(auto.type) || JSON.stringify(sys.space) !== JSON.stringify(auto.space);
+  const changed = JSON.stringify(sys.type) !== JSON.stringify(auto.type) || JSON.stringify(sys.space) !== JSON.stringify(auto.space) || !!sys.grid;
 
   return <div className="sw" role="dialog" aria-label="Styles">
     {edit && d ? <div className="sw-edit" role="group" aria-label={`Edit ${typeLabel(edit)}`}>
@@ -118,12 +120,15 @@ export function StylesWindow({ sys, setSys, fonts, colours, auto, focus, onAddFo
 
     <div className="sw-main">
       <div className="sw-top"><strong>Styles</strong><span style={{ flex: 1 }} /><button type="button" className="sw-ic" onClick={onClose} aria-label="Close"><X {...I} /></button></div>
-      <div className="sw-tabs" role="tablist"><button role="tab" aria-selected={tab === 'type'} className={tab === 'type' ? 'on' : ''} onClick={() => setTab('type')}>Text</button><button role="tab" aria-selected={tab === 'space'} className={tab === 'space' ? 'on' : ''} onClick={() => setTab('space')}>Spacing</button></div>
+      <div className="sw-tabs" role="tablist"><button role="tab" aria-selected={tab === 'type'} className={tab === 'type' ? 'on' : ''} onClick={() => setTab('type')}>Text</button><button role="tab" aria-selected={tab === 'space'} className={tab === 'space' ? 'on' : ''} onClick={() => setTab('space')}>Spacing</button>{grid ? <button role="tab" aria-selected={tab === 'grid'} className={tab === 'grid' ? 'on' : ''} onClick={() => setTab('grid')}>Grid</button> : null}</div>
       {tab === 'type' ? <div className="sw-list">
         {TYPE_IDS.map((id) => { const x = sys.type[id]; return <button type="button" key={id} className={'sw-row' + (edit === id ? ' on' : '')} onClick={() => setEdit(id)} title={TYPE_USE[id]}>
           <span className="sw-row-id">{typeLabel(id)}</span><span className="sw-row-prev" style={{ ...css(x), fontSize: Math.max(12, Math.min(40, x.size * 0.55 + 6)) }}>{x.name}</span><span className="sw-row-meta">{fontName(fonts, x.font)} · {x.size}</span>
         </button>; })}
         {!fonts.length ? <button type="button" className="sw-add" onClick={() => onAddFont(() => {})}><Upload {...I} />Upload the brand’s typefaces</button> : null}
+      </div> : tab === 'grid' ? <div className="sw-list">
+        {([['margin', 'Margin', 'Space either side of the 12 columns, in pixels of a 1440 page'], ['gutter', 'Gutter', 'Space between columns and between rows']] as const).map(([k, label, help]) => { const g = sys.grid || GRID_DEFAULT; return <div key={k} className="sw-sp" title={help}><span className="sw-sp-t"><b>{label}</b></span><label className="sw-in sw-unit"><input type="number" min={0} max={k === 'margin' ? 320 : 120} value={g[k]} onChange={(e) => e.target.value !== '' && setSys({ ...sys, edited: true, grid: { ...g, [k]: Math.max(0, Math.min(k === 'margin' ? 320 : 120, Number(e.target.value))) } }, 'grid:' + k)} aria-label={`${label} in pixels`} /><i>px</i></label></div>; })}
+        <div className="sw-sp"><span className="sw-sp-t"><b>Columns</b></span><span className="sw-note">12</span></div>
       </div> : <div className="sw-list">
         {SPACE_RULES.map((r) => <div key={r.id} className="sw-sp" title={r.help}><span className="sw-sp-t"><b>{r.label}</b></span><SpaceSelect value={sys.space[r.id]} set={(px) => setSys({ ...sys, edited: true, space: { ...sys.space, [r.id]: px } }, 'sp:' + r.id)} label={r.label} /></div>)}
       </div>}

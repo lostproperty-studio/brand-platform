@@ -236,8 +236,9 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     const { data: logoRows } = await sb.from('deliverable_files').select('path, storage_path, deliverable_parts!inner(project_id)').eq('deliverable_parts.project_id', id).like('path', 'assets/logo/%');
     const logoRow = pickLogo(withFigmaLogos((logoRows || []).map((l) => ({ path: l.path, storage_path: l.storage_path })), p.content, {})).main;
     const logoUrl = logoRow?.storage_path ? (await signOne('kits', logoRow.storage_path, 3600)).data?.signedUrl ?? null : null;
-    const textGroups = (await projectStages(id).catch(() => null))?.textGroups !== 'off';
-    body = <GuideEditor textGroups={textGroups} me={me instanceof Response ? null : { id: me.user.id, name: nameOf(me.user), avatar: ((me.user.user_metadata || {}) as { avatar_url?: string }).avatar_url || null }} projectId={id} slug={p.slug} guide={guide} content={content as Record<string, unknown>} thumbs={thumbs} fontCss={fontCss} fonts={fonts} tier={tier} colours={snapG?.colours || []} logoUrl={logoUrl} home={{ client: p.client, line: p.line || '', title: (content as { homeTitle?: string }).homeTitle || undefined, styles: (content as { homeStyles?: Record<string, never> }).homeStyles || undefined, intro: (content as { homeIntro?: string }).homeIntro || '', fallback: defaultIntro(p.client), version: homeVer?.version }} />;
+    const stg = await projectStages(id).catch(() => null);
+    const textGroups = stg?.textGroups !== 'off', grid12 = stg?.grid12 !== 'off';
+    body = <GuideEditor textGroups={textGroups} grid12={grid12} me={me instanceof Response ? null : { id: me.user.id, name: nameOf(me.user), avatar: ((me.user.user_metadata || {}) as { avatar_url?: string }).avatar_url || null }} projectId={id} slug={p.slug} guide={guide} content={content as Record<string, unknown>} thumbs={thumbs} fontCss={fontCss} fonts={fonts} tier={tier} colours={snapG?.colours || []} logoUrl={logoUrl} home={{ client: p.client, line: p.line || '', title: (content as { homeTitle?: string }).homeTitle || undefined, styles: (content as { homeStyles?: Record<string, never> }).homeStyles || undefined, intro: (content as { homeIntro?: string }).homeIntro || '', fallback: defaultIntro(p.client), version: homeVer?.version }} />;
   }
   if (tab === 'showcase') {
     const sc = readShowcase(p.content);
