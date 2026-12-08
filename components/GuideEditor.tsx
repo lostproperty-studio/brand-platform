@@ -1183,7 +1183,8 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
           <button className="btn ic" style={{ marginTop: 8 }} onClick={() => { const c: GuideChapter = { id: 'custom-' + uid(), key: null, title: 'New chapter', kicker: '', lede: '', edited: true, blocks: [], rules: [] }; setChapters([...g.chapters, c]); setChId(c.id); setSel(null); }}><Plus size={15} strokeWidth={1.75} aria-hidden />Chapter</button>
         </nav>
         {ch ? <LayersPanel block={layerBlock} title={layerBlock ? layoutLabel(layerBlock) : ''} sel={sel} multi={multi}
-          select={layerSelect} hide={(at, hidden) => layerBlock && layerPatch(layerBlock, at, { hidden: hidden || undefined })} rename={(at, name) => layerBlock && layerPatch(layerBlock, at, { name: name || undefined })} move={(f, t) => layerBlock && layerMove(layerBlock, f, t)} /> : null}
+          select={layerSelect} hide={(at, hidden) => layerBlock && layerPatch(layerBlock, at, { hidden: hidden || undefined })} rename={(at, name) => layerBlock && layerPatch(layerBlock, at, { name: name || undefined })} move={(f, t) => layerBlock && layerMove(layerBlock, f, t)}
+          reorder={(order) => layerBlock && editBlock(layerBlock.id, { order })} /> : null}
         </aside>
 
         {chId === HOME && home ? <HomeEditor projectId={projectId} home={home} colours={colours} fonts={toolbarFonts(fonts)} sys={sys} openStyles={(focus) => setStylesOpen({ focus })} chapters={g.chapters.filter((c) => !c.hidden && !c.removed).map((c) => c.title)} />
