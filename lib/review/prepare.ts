@@ -1,18 +1,22 @@
 import { z } from 'zod';
 import { adminClient } from '@/lib/supabase/server';
+import { resolvePage } from '@/lib/figma/sources';
 import { exportNodes, fetchPage, scanFigmaPage } from '@/lib/figma/scan';
 import { findStyleMismatches } from '@/lib/review/styling';
 import { studioAnthropic } from '@/lib/ai/studio';
 import { fallbackQuestion, fallbackSection, type ItemLike, type ReviewQuestion } from '@/lib/review/questions';
 
-type FNode = { id: string; type: string; absoluteBoundingBox?: { x: number; y: number; width: number; height: number } | null; children?: FNode[] };
+type FNode = { id: string; name?: string; type: string; absoluteBoundingBox?: { x: number; y: number; width: number; height: number } | null; children?: FNode[] };
 export type ItemContext = { frame: string; box: { x: number; y: number; w: number; h: number } };
 
 /** Where each item sits on its Figma slide: a small image of the slide and the item's box on it (as %). */
 async function buildContexts(projectId: string, scanId: string, figmaKey: string, pageId: string | null, nodeIds: string[]) {
   const { root } = await fetchPage(figmaKey, pageId);
   const top = new Map<string, { frame: FNode; box: NonNullable<FNode['absoluteBoundingBox']> }>();
-  for (const f of (root as unknown as FNode).children || []) {
+  // The pages: top-level frames, or the pages inside a chapter (a section, or a column frame holding pages)
+  const isPage = (n: FNode) => !!n.absoluteBoundingBox && n.type !== 'TEXT' && n.absoluteBoundingBox.width >= 800 && n.absoluteBoundingBox.height >= 450;
+  const pages = ((root as unknown as FNode).children || []).flatMap((f) => { const kids = (f.children || []).filter(isPage); return f.type === 'SECTION' || (kids.length && (/^(chapter|ch\.?|section)\s*\d/i.test((f as { name?: string }).name?.trim() || '') || kids.length >= 3)) ? kids : [f]; });
+  for (const f of pages) {
     if (!f.absoluteBoundingBox) continue;
     const walk = (n: FNode) => { if (n.absoluteBoundingBox) top.set(n.id, { frame: f, box: n.absoluteBoundingBox }); (n.children || []).forEach(walk); };
     walk(f);
@@ -42,8 +46,9 @@ const Q = z.object({ id: z.string(), section: z.enum(['assets', 'language', 'sty
 
 /** Claude rewrites each item as one plain question with what happens on yes and on no, and ranks them. */
 async function writeQuestions(client: string, items: ItemLike[]): Promise<Record<string, ReviewQuestion>> {
-  const res = await studioAnthropic().messages.create({
-    model: 'claude-sonnet-5-5', max_tokens: 12000,
+  // Streamed, with room for a big review (fifty-odd items), so it isn't cut off or timed out
+  const res = await studioAnthropic().messages.stream({
+    model: 'claude-sonnet-5-5', max_tokens: 24000,
     system: `You help a brand designer finish a brand guidelines handover for ${client}. Turn each review item into ONE plain question they can answer quickly.
 - question: under 18 words, everyday language, no jargon, answerable with yes or no where at all possible (e.g. "Is this the master logo artwork, or just an illustration?"). For choice items ask which option is right.
 - why: one short line on what you found that made you ask.
@@ -60,7 +65,7 @@ Call save_questions once with every item id.`,
     tools: [{ name: 'save_questions', description: 'Save the questions.', input_schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, section: { type: 'string', enum: ['assets', 'language', 'styling', 'gaps', 'housekeeping'] }, question: { type: 'string' }, why: { type: 'string' }, yes: { type: 'string' }, no: { type: 'string' }, noNeedsDetail: { type: 'boolean' }, priority: { type: 'integer', enum: [1, 2, 3] } }, required: ['id', 'question', 'priority'] } } }, required: ['items'] } }],
     tool_choice: { type: 'auto' },
     messages: [{ role: 'user', content: JSON.stringify(items.map((i) => ({ id: i.id, kind: i.kind, title: i.title, found: i.found, proposal: i.proposal, input: i.input, options: i.options, recommend: i.recommend }))) }]
-  });
+  }).finalMessage();
   const call = res.content.find((b) => b.type === 'tool_use');
   const parsed = call && call.type === 'tool_use' ? z.object({ items: z.array(Q) }).safeParse(call.input) : null;
   if (!parsed?.success) return {};
@@ -86,7 +91,14 @@ export async function prepareReview(scanId: string) {
   const sb = adminClient();
   const { data: scan } = await sb.from('scans').select('id, project_id, figma_key, page_id, meta').eq('id', scanId).single();
   if (!scan) throw new Error('Scan not found');
+  // A file made from the studio template: always its Guidelines page, wherever the project's link points
+  const where = await resolvePage(scan.figma_key, scan.page_id, 'guidelines').catch(() => null);
+  if (where?.template && where.page) scan.page_id = where.page;
   const meta = (scan.meta || {}) as { questions?: Record<string, ReviewQuestion>; contexts?: Record<string, ItemContext>; prepVersion?: number };
+  // Scans from one version of the wizard stored a count here instead of the questions: read as not prepared yet
+  const isMap = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x);
+  if (!isMap(meta.questions)) delete meta.questions;
+  if (!isMap(meta.contexts)) delete meta.contexts;
   const upgrade = (meta.prepVersion || 1) < VERSION;
   const read = async () => ((await sb.from('review_items').select('id, kind, title, found, proposal, input, options, recommend, node_id').eq('scan_id', scanId).order('ord')).data || []) as (ItemLike & { node_id: string | null })[];
   let list = await read();
