@@ -6,6 +6,7 @@ import { ArrowLeft, Check, ChevronDown, Figma, Image as ImageIcon, LayoutTemplat
 import { Review, type Item } from '@/components/Review';
 import { FontManager } from '@/components/FontManager';
 import { ProgressBar, useProgress, type Phase } from '@/components/Progress';
+import { LpMark, type MarkState } from '@/components/portal/LpMark';
 
 // New project, in three steps: paste the Figma file (the client's name and its pages are read from it), watch it
 // being read (what's found shows as it's found, while you add the typefaces), then build.
@@ -150,6 +151,13 @@ export default function NewProject() {
     router.push(`/studio/projects/${project.id}?tab=guidelines&import=1${answered ? '' : '&skipped=1'}`);
   }
 
+  // The LP mark in the heading does what the platform is doing: loading (orbit), reading (scan), finding the assets
+  // (swap), writing with Claude (contour), done (pulse), waiting on you (rest)
+  const mark: MarkState = step === 0 ? (busy || peeking ? 'orbit' : peek ? 'pulse' : 'rest')
+    : step === 1 ? (scanFailed ? 'rest' : scanDone ? 'pulse' : !scan ? 'orbit' : (['orbit', 'scan', 'scan', 'swap', 'contour'] as MarkState[])[Math.max(0, Math.min(4, scanCurrent))])
+    : error ? 'rest' : createPhase >= 2 ? 'pulse' : createPhase === 1 ? 'swap' : 'orbit';
+  const Mark = <span className="nw-mark" aria-hidden><LpMark state={mark} /></span>;
+
   // What each step found, shown under it in the sidebar
   const sub = [peek ? peek.file : STEPS[0].hint, found.chapters ? `${found.chapters.length} chapters${found.colours ? ` · ${found.colours.length} colours` : ''}` : STEPS[1].hint, STEPS[2].hint];
 
@@ -175,7 +183,7 @@ export default function NewProject() {
         <div className={'nw-col' + (questions ? ' wide' : '')}>
 
           {step === 0 ? <>
-            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className="nw-spark" /><h2>Start with the Figma file</h2><p className="mute">Paste the link to the brand’s guidelines file.</p></div>
+            <div className="nw-hero">{Mark}<h2>Start with the Figma file</h2><p className="mute">Paste the link to the brand’s guidelines file.</p></div>
             <label className="nw-link">
               <Figma size={18} strokeWidth={1.75} aria-hidden />
               <input autoFocus value={figma} onChange={(e) => setFigma(e.target.value.trim())} placeholder="https://www.figma.com/design/…" aria-label="Figma file link" spellCheck={false} />
@@ -204,7 +212,7 @@ export default function NewProject() {
           </> : null}
 
           {step === 1 ? <>
-            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className={'nw-spark' + (scanDone ? '' : ' live')} />
+            <div className="nw-hero">{Mark}
               <h2>{scanDone ? `Here’s what’s in ${found.file || 'the file'}` : scanFailed ? 'The scan stopped' : `Reading ${found.file || peek?.file || 'the file'}…`}</h2>
               </div>
             <div className="nw-scan">
@@ -241,7 +249,7 @@ export default function NewProject() {
               
               <div className="nw-layouts">{found.layouts.map((l, i) => <figure key={i} style={{ animationDelay: `${i * 70}ms` }}>{l.thumb ? <img src={l.thumb} alt="" /> : <span />}<figcaption><span>{l.name}</span><span className="mute">{l.chapter}</span></figcaption></figure>)}</div>
             </Found> : null}
-            {scanId && !scanDone && !scanFailed && scanCurrent >= 4 ? <section className="nw-card nw-think nw-in" aria-live="polite"><Sparkles size={15} strokeWidth={1.75} aria-hidden /><span>Claude is reading the guidelines and drafting rules and questions{line || brief ? ', with what you told it about the brand' : ''}…</span></section> : null}
+            {scanId && !scanDone && !scanFailed && scanCurrent >= 4 ? <section className="nw-card nw-think nw-in" aria-live="polite"><span className="nw-mark sm" aria-hidden><LpMark state="contour" /></span><span>Claude is reading the guidelines and drafting rules and questions{line || brief ? ', with what you told it about the brand' : ''}…</span></section> : null}
             {scanDone ? <section className="nw-card nw-in nw-q" aria-label="Questions">
               <p className="nw-card-h"><Sparkles size={15} strokeWidth={1.75} aria-hidden />{items.length} {items.length === 1 ? 'thing' : 'things'} for you to check</p>
               <button type="button" className="btn" onClick={() => setQuestions(!questions)} aria-expanded={questions}>{questions ? 'Hide the questions' : 'Answer them now'}</button>
@@ -255,7 +263,7 @@ export default function NewProject() {
           </> : null}
 
           {step === 2 ? <>
-            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className="nw-spark live" /><h2>Building {client.trim()}’s first draft</h2></div>
+            <div className="nw-hero">{Mark}<h2>Building {client.trim()}’s first draft</h2></div>
             <ProgressBar {...createProgress} label={createProgress.label || 'Finishing'} failed={!!error} />
             <div className="nw-sum">
               <span><b>{found.chapters?.length ?? '–'}</b>chapters</span><span><b>{found.colours?.length ?? '–'}</b>colours</span><span><b>{detected.length || '–'}</b>typefaces</span><span><b>{found.stats?.assets ?? '–'}</b>assets</span>
