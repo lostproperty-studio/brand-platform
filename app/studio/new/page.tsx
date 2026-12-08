@@ -182,7 +182,7 @@ export default function NewProject() {
         <div className={'nw-col' + (questions ? ' wide' : '')}>
 
           {step === 0 ? <>
-            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className="nw-spark" /><h2>Start with the Figma file</h2><p className="mute">Paste the link to the brand’s guidelines file. The platform reads it, finds the chapters, colours, type and logos, and drafts the guidelines from it.</p></div>
+            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className="nw-spark" /><h2>Start with the Figma file</h2><p className="mute">Paste the link to the brand’s guidelines file.</p></div>
             <label className="nw-link">
               <Figma size={18} strokeWidth={1.75} aria-hidden />
               <input autoFocus value={figma} onChange={(e) => setFigma(e.target.value.trim())} placeholder="https://www.figma.com/design/…" aria-label="Figma file link" spellCheck={false} />
@@ -213,16 +213,15 @@ export default function NewProject() {
           {step === 1 ? <>
             <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className={'nw-spark' + (scanDone ? '' : ' live')} />
               <h2>{scanDone ? `Here’s what’s in ${found.file || 'the file'}` : scanFailed ? 'The scan stopped' : `Reading ${found.file || peek?.file || 'the file'}…`}</h2>
-              <p className="mute">{scanDone ? 'Check the tier and add the typefaces, then build. The questions can wait for the Review tab.' : 'Everything found shows up here as it’s found. You can check the tier and add the typefaces while it reads.'}</p></div>
+              </div>
             <div className="nw-scan">
               <ProgressBar {...scanProgress} label={scanDone ? 'Read' : scanProgress.label} failed={scanFailed} />
               <ol className="nw-ticks">{(scanSteps.length ? scanSteps : SCAN_PHASES.map((p) => ({ title: p.label, desc: '', state: 'waiting' as const }))).map((s) => <li key={s.title} className={'nw-tick ' + s.state} title={s.desc}><span className="nw-tick-d">{s.state === 'done' ? <Check size={10} strokeWidth={3} aria-hidden /> : null}</span>{s.title}</li>)}</ol>
             </div>
-            {scanFailed ? <div className="nw-card"><p>The scan stopped: {scan?.error}</p><button className="btn solid" onClick={startScan}>Read the file again</button> <span className="mute">Uses the same project; nothing is duplicated.</span></div> : null}
+            {scanFailed ? <div className="nw-card"><p>The scan stopped: {scan?.error}</p><button className="btn solid" onClick={startScan}>Read the file again</button></div> : null}
 
             {found.chapters ? <Found label="Chapters" icon={<Layers size={15} strokeWidth={1.75} />} title={`${found.chapters.length} chapters`}
               peek={found.chapters.slice(0, 3).map((c) => c.title).join(', ') + (found.chapters.length > 3 ? '…' : '')}>
-              <p className="mute nw-found-m">{found.stats ? `${found.stats.frames} pages on “${found.page}”` : ''}</p>
               <ol className="nw-chaps">{found.chapters.map((c, i) => <li key={c.id} style={{ animationDelay: `${i * 60}ms` }}><span>{String(i + 1).padStart(2, '0')}</span>{c.title}{c.pages ? <em className="mute">{c.pages} {c.pages === 1 ? 'page' : 'pages'}</em> : null}</li>)}</ol>
             </Found> : null}
             {found.colours?.length ? <Found label="Colours" icon={<Palette size={15} strokeWidth={1.75} />} title={`${found.colours.length} colours`}
@@ -238,7 +237,7 @@ export default function NewProject() {
             </Found> : null}
             {found.sections?.length ? (() => { const all = found.sections.flatMap((x) => x.pages); const known = all.filter((x) => x.known).length; return <Found label="Section layouts" icon={<LayoutTemplate size={15} strokeWidth={1.75} />} title={found.named ? `${known} of ${all.length} pages matched to section layouts` : `${all.length} pages to rebuild as sections`}
               peek={<span className="nw-mini-th wide">{all.filter((x) => x.thumb).slice(0, 3).map((x) => <img key={x.id} src={x.thumb!} alt="" />)}</span>}>
-              <p className="mute nw-found-m">{found.named ? <>Each page in a chapter column becomes a section in that chapter, laid out like the template layout it’s named after, with its pictures and frames brought in.{known < all.length ? ' Pages named for something else aren’t brought in: rename them to a layout from the layout library.' : ''}</> : 'Each page in a chapter column becomes a section in that chapter, rebuilt from what’s on it: its words, pictures and frames, with the page itself kept alongside for reference.'}</p>
+              {found.named && known < all.length ? <p className="mute nw-found-m">Pages not named for a layout aren’t brought in.</p> : null}
               {found.sections.map((x) => <div key={x.chapter} className="nw-sec">
                 <p className="nw-sec-h">{x.chapter}<span className="mute">{x.pages.length} {x.pages.length === 1 ? 'page' : 'pages'}</span></p>
                 <div className="nw-sec-row">{x.pages.map((pg, i) => <figure key={pg.id} className={pg.known ? '' : 'off'} style={{ animationDelay: `${i * 50}ms` }}>{pg.thumb ? <img src={pg.thumb} alt="" /> : <span />}<figcaption title={pg.name}>{pg.known ? pg.name : `${pg.name} · not a layout`}</figcaption></figure>)}</div>
@@ -246,13 +245,12 @@ export default function NewProject() {
             </Found>; })() : null}
             {!found.sections?.length && found.layouts?.length ? <Found label="Section layouts" icon={<LayoutTemplate size={15} strokeWidth={1.75} />} title={`${found.layouts.length} section layouts`}
               peek={<span className="nw-mini-th wide">{found.layouts.slice(0, 3).map((l, i) => l.thumb ? <img key={i} src={l.thumb} alt="" /> : null)}</span>}>
-              <p className="mute nw-found-m">A typical page from each chapter. This file isn’t made from the studio template, so its pages are read as text and pictures rather than rebuilt layout by layout.</p>
+              
               <div className="nw-layouts">{found.layouts.map((l, i) => <figure key={i} style={{ animationDelay: `${i * 70}ms` }}>{l.thumb ? <img src={l.thumb} alt="" /> : <span />}<figcaption><span>{l.name}</span><span className="mute">{l.chapter}</span></figcaption></figure>)}</div>
             </Found> : null}
             {scanId && !scanDone && !scanFailed && scanCurrent >= 4 ? <section className="nw-card nw-think nw-in" aria-live="polite"><Sparkles size={15} strokeWidth={1.75} aria-hidden /><span>Claude is reading the guidelines and drafting rules and questions{line || brief ? ', with what you told it about the brand' : ''}…</span></section> : null}
             {scanDone ? <section className="nw-card nw-in nw-q" aria-label="Questions">
               <p className="nw-card-h"><Sparkles size={15} strokeWidth={1.75} aria-hidden />{items.length} {items.length === 1 ? 'thing' : 'things'} for you to check</p>
-              <p className="mute">Proposed rules, gaps and conflicts in the file. Open ones use the suggested answer until you change them.</p>
               <button type="button" className="btn" onClick={() => setQuestions(!questions)} aria-expanded={questions}>{questions ? 'Hide the questions' : 'Answer them now'}</button>
             </section> : null}
             {scanDone && questions && scan ? <Review initial={items} figmaKey={scan.figma_key} scanId={scanId!} /> : null}
@@ -263,13 +261,12 @@ export default function NewProject() {
             </section>
             {project ? <section className="nw-card" aria-label="Typefaces">
               <p className="nw-card-h"><Type size={15} strokeWidth={1.75} aria-hidden />Typefaces</p>
-              <p className="mute">Figma can’t hand over font files, so add them here or later. Trial files are fine for previews; you’ll be reminded to swap in licensed ones before publishing.</p>
               <FontManager projectId={project.id} detected={detected} />
             </section> : null}
           </> : null}
 
           {step === 2 ? <>
-            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className="nw-spark live" /><h2>Building {client.trim()}’s first draft</h2><p className="mute">The kit repository, the logos, colours and type, and the online guidelines from the Figma file. The client portal stays in draft until you publish it.</p></div>
+            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className="nw-spark live" /><h2>Building {client.trim()}’s first draft</h2></div>
             <ProgressBar {...createProgress} label={createProgress.label || 'Finishing'} failed={!!error} />
             <div className="nw-sum">
               <span><b>{found.chapters?.length ?? '–'}</b>chapters</span><span><b>{found.colours?.length ?? '–'}</b>colours</span><span><b>{detected.length || '–'}</b>typefaces</span><span><b>{found.stats?.assets ?? '–'}</b>assets</span><span><b>{TIERS.find((t) => t.id === chosenTier)?.label || '–'}</b>tier</span>
