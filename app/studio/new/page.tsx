@@ -1,64 +1,110 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ArrowLeft, Check, ChevronDown, Figma, Image as ImageIcon, Layers, Palette, Sparkles, Type, Wand2 } from 'lucide-react';
 import { Review, type Item } from '@/components/Review';
 import { FontManager } from '@/components/FontManager';
 import { ProgressBar, useProgress, type Phase } from '@/components/Progress';
-import { TierCards } from '@/components/TierPicker';
-import type { Tier } from '@/lib/playbook';
+import { TIERS, type Tier } from '@/lib/playbook';
+
+// New project, in three steps: paste the Figma file (the client's name and its pages are read from it), watch it
+// being read (what's found shows as it's found, while you check the tier and add the typefaces), then build.
+// The review questions can be answered here or later from the project's Review tab.
 
 type Step = { title: string; desc: string; state: 'waiting' | 'running' | 'done' };
-const STEPS = ['Client', 'Figma file', 'Scan', 'Review', 'Typefaces', 'Create'];
-// Typical durations (seconds) of the scan steps, and of building the project at the end
+type Peek = { file: string; client: string; thumbnail: string | null; lastModified: string | null; pages: { id: string; name: string; frames: number }[]; guidelines: string | null; assets: string | null };
+type Found = {
+  file?: string; page?: string; chapters?: { id: string; title: string }[]; stats?: { frames: number; texts: number; assets: number };
+  colours?: { hex: string; count: number }[]; type?: { font: string; size: number; count: number; sample?: string }[];
+  assets?: { id: string; name: string; w: number; h: number; url?: string | null }[]; questions?: number;
+};
+type Scan = { status: string; steps: Step[]; meta: Found; error?: string; figma_key: string };
+
+const STEPS = [
+  { title: 'Figma file', hint: 'Paste the link' },
+  { title: 'Reading', hint: 'Finding the brand' },
+  { title: 'Build', hint: 'Making the first draft' }
+];
 const SCAN_PHASES: Phase[] = [{ label: 'Opening the Figma file', expected: 6 }, { label: 'Reading the text', expected: 2 }, { label: 'Reading colours and type', expected: 2 }, { label: 'Exporting asset previews', expected: 20 }, { label: 'Claude is drafting rules and questions', expected: 140 }];
 const CREATE_PHASES: Phase[] = [{ label: 'Building the kit and the repository', expected: 45 }, { label: 'Bringing in logos, fonts and colours', expected: 45 }];
+const isFigma = (u: string) => /figma\.com\/(file|design|proto)\/[A-Za-z0-9]{10,}/.test(u);
+const ago = (iso: string | null) => { if (!iso) return ''; const d = (Date.now() - new Date(iso).getTime()) / 86400e3; return d < 1 ? 'edited today' : d < 2 ? 'edited yesterday' : d < 30 ? `edited ${Math.round(d)} days ago` : `edited ${new Date(iso).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`; };
+/** How deep the guidelines go, suggested from how much is in the file */
+const suggestTier = (f: Found): Tier | undefined => { const n = f.chapters?.length; if (!n) return undefined; const frames = f.stats?.frames || 0; return n >= 8 || frames > 140 ? 'comprehensive' : n >= 5 || frames > 50 ? 'standard' : 'essentials'; };
+const family = (font: string) => font.replace(/\s+\d+$/, '').replace(/\s*\b(trial|test)\b\s*/gi, ' ').replace(/\s+/g, ' ').trim();
 
-// New project: client → Figma link → live scan → review (can be skipped) → typefaces → build the kit.
-// Publishing to the client is a separate step on the project page, after the fonts are licensed.
 export default function NewProject() {
   const router = useRouter();
   const [step, setStep] = useState(0);
-  const [client, setClient] = useState('');
-  const [line, setLine] = useState('');
   const [figma, setFigma] = useState('');
   const [assetsUrl, setAssetsUrl] = useState('');
+  const [otherAssets, setOtherAssets] = useState(false);
+  const [peek, setPeek] = useState<Peek | null>(null);
+  const [peeking, setPeeking] = useState(false);
+  const [peekErr, setPeekErr] = useState('');
+  const [client, setClient] = useState('');
+  const [clientTyped, setClientTyped] = useState(false);
+  const [line, setLine] = useState('');
+  const [brief, setBrief] = useState('');
+  const [more, setMore] = useState(false);
   const [tier, setTier] = useState<Tier | undefined>();
   const [project, setProject] = useState<{ id: string; slug: string; figma: string } | null>(null);
   const [scanId, setScanId] = useState<string | null>(null);
-  const [scan, setScan] = useState<{ status: string; steps: Step[]; meta: { type?: { font: string }[] }; error?: string; figma_key: string } | null>(null);
+  const [scan, setScan] = useState<Scan | null>(null);
   const [items, setItems] = useState<Item[]>([]);
-  const [detected, setDetected] = useState<string[]>([]);
-  const [skippedReview, setSkippedReview] = useState(false);
+  const [questions, setQuestions] = useState(false);
   const [busy, setBusy] = useState('');
   const [createPhase, setCreatePhase] = useState(-1);
   const [error, setError] = useState('');
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // A first look at the file as soon as the link is pasted: its name (for the client's), cover and pages
+  useEffect(() => {
+    setPeekErr('');
+    if (!isFigma(figma)) { setPeek(null); return; }
+    const t = setTimeout(async () => {
+      setPeeking(true);
+      const r = await fetch('/api/figma/peek', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: figma }) }).catch(() => null);
+      const j = r ? await r.json().catch(() => ({})) : {};
+      setPeeking(false);
+      if (!r?.ok) { setPeek(null); setPeekErr(j.error || 'Couldn’t open the file just now.'); return; }
+      setPeek(j as Peek);
+      if (!clientTyped && j.client) setClient(j.client);
+    }, 450);
+    return () => clearTimeout(t);
+  }, [figma]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const found: Found = scan?.meta || {};
+  const suggested = suggestTier(found);
+  const chosenTier = tier || suggested;
+  const detected = useMemo(() => [...new Set((found.type || []).map((t) => family(t.font)))].filter(Boolean).slice(0, 3), [found.type]);
   const scanSteps = scan?.steps || [];
-  const scanCurrent = scan ? Math.max(scanSteps.findIndex((x) => x.state === 'running'), scanSteps.some((x) => x.state === 'done') ? scanSteps.filter((x) => x.state === 'done').length : 0) : -1;
-  const scanProgress = useProgress(SCAN_PHASES, scanId ? Math.min(scanCurrent, SCAN_PHASES.length - 1) : -1, scan?.status === 'done');
+  const scanCurrent = scan ? Math.max(scanSteps.findIndex((x) => x.state === 'running'), scanSteps.filter((x) => x.state === 'done').length) : -1;
+  const scanDone = scan?.status === 'done', scanFailed = scan?.status === 'failed';
+  const scanProgress = useProgress(SCAN_PHASES, scanId ? Math.min(scanCurrent, SCAN_PHASES.length - 1) : -1, scanDone);
   const createProgress = useProgress(CREATE_PHASES, Math.min(createPhase, 1), createPhase >= 2);
-  const isFigma = (u: string) => /figma\.com\/(file|design|proto)\/[A-Za-z0-9]{10,}/.test(u);
-  const figmaOk = isFigma(figma) && (!assetsUrl.trim() || isFigma(assetsUrl));
+  const ready = isFigma(figma) && (!assetsUrl.trim() || isFigma(assetsUrl)) && !!client.trim() && !peekErr;
+  // The pink line along the top: how far through the whole thing
+  const overall = step === 0 ? (isFigma(figma) ? 0.08 : 0) + (peek ? 0.12 : 0) + (client.trim() ? 0.05 : 0)
+    : step === 1 ? 1 / 3 + scanProgress.value / 3 : 2 / 3 + createProgress.value / 3;
 
   async function startScan() {
     setError(''); setScan(null); setScanId(null);
-    // Create the project once; going back and scanning again reuses it instead of making a duplicate.
+    // The project is made once; scanning again reuses it instead of making a duplicate
     let p = project;
-    if (!p || p.figma !== figma) {
-      if (p) await fetch(`/api/projects/${p.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ figmaUrl: figma }) });
-      else {
-        setBusy('Creating the project…');
-        const r = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client, line, figmaUrl: figma, tier }) });
-        const j = await r.json(); if (!r.ok) { setError(j.error || 'Couldn’t create the project.'); setBusy(''); return; }
-        p = { id: j.id, slug: j.slug, figma };
-      }
-      setProject({ ...p, figma });
+    if (!p) {
+      setBusy('Setting up the project…');
+      const r = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: client.trim(), line: line.trim(), figmaUrl: figma }) });
+      const j = await r.json(); if (!r.ok) { setError(j.error || 'Couldn’t create the project.'); setBusy(''); return; }
+      p = { id: j.id, slug: j.slug, figma };
     }
-    // The two links: guidelines, and the brand assets (the same file's Assets page when left empty)
-    const sr = await fetch(`/api/projects/${p.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources: { guidelines: figma, assets: assetsUrl.trim() || null } }) });
+    const patch = (body: unknown) => fetch(`/api/projects/${p!.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    // What the studio said about the brand goes to Claude with the scan, for a better first draft
+    await patch({ line: line.trim(), content: { brief: brief.trim() || null } });
+    const sr = await patch({ sources: { guidelines: figma, assets: assetsUrl.trim() || null } });
     if (!sr.ok) { setError((await sr.json().catch(() => ({}))).error || 'Couldn’t open one of the Figma links.'); setBusy(''); return; }
-    setStep(2); setBusy('');
+    setProject({ ...p, figma }); setStep(1); setBusy('');
     const s = await fetch(`/api/projects/${p.id}/scan`, { method: 'POST' }); const sj = await s.json();
     if (!s.ok) { setError(sj.error || 'The scan couldn’t start.'); return; }
     setScanId(sj.scanId);
@@ -69,12 +115,7 @@ export default function NewProject() {
     const tick = async () => {
       const r = await fetch(`/api/scans/${scanId}`); if (!r.ok) return;
       const j = await r.json(); setScan(j.scan);
-      if (j.scan.status === 'done') {
-        setItems(j.items);
-        // Family names from the scan, without weight numbers or "Trial"/"Test" (the trial state lives on the files)
-        setDetected([...new Set((j.scan.meta?.type || []).map((t: { font: string }) => t.font.replace(/\s+\d+$/, '').replace(/\s*\b(trial|test)\b\s*/gi, ' ').replace(/\s+/g, ' ').trim()))].filter(Boolean).slice(0, 3) as string[]);
-        if (poll.current) clearInterval(poll.current); setStep(3);
-      }
+      if (j.scan.status === 'done') { setItems(j.items); if (poll.current) clearInterval(poll.current); }
       if (j.scan.status === 'failed' && poll.current) clearInterval(poll.current);
     };
     tick(); poll.current = setInterval(tick, 1500);
@@ -83,72 +124,133 @@ export default function NewProject() {
 
   async function create() {
     if (!project) return;
-    setError('');
-    setBusy('Building the kit and the repository…'); setCreatePhase(0);
+    setError(''); setStep(2);
+    if (chosenTier) await fetch(`/api/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tier: chosenTier }) });
+    setBusy('Building'); setCreatePhase(0);
     const k = await fetch(`/api/projects/${project.id}/kit?direct=1`, { method: 'POST' });
     if (!k.ok) { setError('The kit build failed: ' + (await k.text()).slice(0, 200)); setBusy(''); setCreatePhase(-1); return; }
-    setBusy('Bringing in the brand assets: logos, fonts and colours…'); setCreatePhase(1);
+    setCreatePhase(1);
     const g = await fetch(`/api/projects/${project.id}/guide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ part: 'assets' }) });
     if (!g.ok) { setError('The kit is built, but the brand assets didn’t come in: ' + ((await g.json().catch(() => ({}))).error || g.status) + '. You can retry from the project’s Overview.'); setBusy(''); setCreatePhase(-1); return; }
     setCreatePhase(2);
-    // Then straight to the guidelines, to choose which chapters are ready to bring in
-    router.push(`/studio/projects/${project.id}?tab=guidelines&import=1${skippedReview ? '&skipped=1' : ''}`);
+    const answered = items.filter((i) => i.status !== 'open').length;
+    router.push(`/studio/projects/${project.id}?tab=guidelines&import=1${answered ? '' : '&skipped=1'}`);
   }
 
+  // What each step found, shown under it in the sidebar
+  const sub = [peek ? peek.file : STEPS[0].hint, found.chapters ? `${found.chapters.length} chapters${found.colours ? ` · ${found.colours.length} colours` : ''}` : STEPS[1].hint, STEPS[2].hint];
+
   return (
-    <div className="wz">
-      <nav className="wz-rail" aria-label="Setup steps">
-        <div className="bp-mark" style={{ padding: '4px 10px 12px' }}><img src="/lp-logo.svg" alt="Lost Property" style={{ width: 40 }} /><span className="bp-sub">Brand Platform</span></div>
-        <a className="btn" href="/studio" style={{ alignSelf: 'flex-start', marginBottom: 10 }}>← Projects</a>
-        {STEPS.map((s, i) => <div key={s} className={'wz-step' + (i === step ? ' on' : i < step ? ' done' : '')}><span className="wz-n">{i + 1}</span>{s}</div>)}
-      </nav>
-      <div className={'wz-body' + (step === 3 ? ' wide' : '')}>
-        <p className="mute">New project · step {step + 1} of {STEPS.length}</p>
-        {step === 0 ? <>
-          <h1>Who is the client?</h1>
-          <label className="mute" htmlFor="c">Client name</label><input id="c" className="in" style={{ height: 38, fontSize: 18 }} value={client} onChange={(e) => setClient(e.target.value)} placeholder="e.g. Tileyard" />
-          <label className="mute" htmlFor="l">One line about the brand</label><input id="l" className="in" value={line} onChange={(e) => setLine(e.target.value)} />
-          <p className="mute" style={{ margin: '12px 0 0' }}>Guide tier: how deep the guidelines go. You can change it later.</p>
-          <TierCards value={tier} onChange={setTier} />
-        </> : null}
-        {step === 1 ? <>
-          <h1>Link the Figma files</h1>
-          <p className="mute">Two links: the guidelines, and the brand assets that build the asset packages and brand the platform with the right logos, fonts and colours. If both are in the same file (as in the studio template), the assets link can stay empty.</p>
-          <label className="mute" htmlFor="f">Guidelines page</label><input id="f" className="in" value={figma} onChange={(e) => setFigma(e.target.value)} placeholder="https://www.figma.com/design/…?node-id=…" />
-          {figma && !isFigma(figma) ? <p className="mute">That doesn’t look like a Figma file link yet.</p> : null}
-          <label className="mute" htmlFor="fa" style={{ marginTop: 12, display: 'block' }}>Assets page <span className="mute">(optional)</span></label><input id="fa" className="in" value={assetsUrl} onChange={(e) => setAssetsUrl(e.target.value)} placeholder="Same file’s Assets page if empty" />
-          {assetsUrl.trim() && !isFigma(assetsUrl) ? <p className="mute">That doesn’t look like a Figma file link yet.</p> : null}
-        </> : null}
-        {step === 2 ? <>
-          <h1>Reading the Figma file</h1>
-          <ProgressBar {...scanProgress} label={scan?.status === 'done' ? 'Done' : scanProgress.label} failed={scan?.status === 'failed'} />
-          <div className="card"><div className="steps">{(scan?.steps || ([] as Step[])).map((s) => <div key={s.title} className="step"><span className={'dot ' + s.state} /><div><p style={{ margin: 0 }}>{s.title}</p><p className="mute" style={{ margin: 0 }}>{s.desc}</p></div></div>)}{!scan ? <p className="mute">Starting…</p> : null}</div></div>
-          {scan?.status === 'failed' ? <><p>The scan failed: {scan.error}</p><div className="row"><button className="btn solid" onClick={startScan}>Try the scan again</button><span className="mute">Uses the same project; nothing is duplicated.</span></div></> : null}
-        </> : null}
-        {step === 3 && scan ? <>
-          <h1>A few questions</h1>
-          <p className="mute" style={{ maxWidth: 640 }}>A few quick questions, most important first. Short on time? <strong style={{ color: '#000' }}>Skip for now</strong> and come back to them from the project’s Review tab.</p>
-          <Review initial={items} figmaKey={scan.figma_key} scanId={scanId!} />
-        </> : null}
-        {step === 4 && project ? <>
-          <h1>Typefaces</h1>
-          <p className="mute">Figma can’t hand over font files, so add them here. Trial files are fine for now: they’re used for previews, never put in the kit, and you’ll be reminded to swap in the licensed files before publishing to the client.</p>
-          <FontManager projectId={project.id} detected={detected} />
-        </> : null}
-        {step === 5 ? <>
-          <h1>Build the first version</h1>
-          <div className="card"><p style={{ margin: 0 }}>{client}</p><p className="mute" style={{ margin: 0 }}>{skippedReview ? 'Review skipped for now. ' : ''}{items.filter((i) => i.status !== 'open').length} of {items.length} review items answered. Open items use the suggested option until you answer them in the project’s Review tab.</p></div>
-          <p className="mute">This creates the kit repository, exports the assets, writes the tokens, guidelines and templates, and builds the client’s online guidelines from the Figma page. The client portal stays in draft until you publish it from the project page.</p>
-        </> : null}
-        {step === 5 && createPhase >= 0 ? <ProgressBar {...createProgress} label={createProgress.label || 'Finishing'} /> : busy ? <p className="mute">{busy}</p> : null}
-        {error ? <p>{error}</p> : null}
-        <div className="wz-nav">
-          <button className="btn" disabled={!!busy || (step === 2 && scan?.status !== 'failed') || step === 3} onClick={() => (step === 0 ? router.push('/studio') : setStep(step - 1))}>{step === 0 ? 'Cancel' : 'Back'}</button>
-          {step === 0 ? <button className="btn solid" disabled={!client.trim() || !tier} onClick={() => setStep(1)}>Continue</button> : null}
-          {step === 1 ? <button className="btn solid" disabled={!figmaOk || !!busy} onClick={startScan}>Scan the file</button> : null}
-          {step === 3 ? <div className="row"><button className="btn" onClick={() => { setSkippedReview(true); setStep(4); }}>Skip for now</button><button className="btn solid" onClick={() => { setSkippedReview(false); setStep(4); }}>Continue</button></div> : null}
-          {step === 4 ? <button className="btn solid" onClick={() => setStep(5)}>Continue</button> : null}
-          {step === 5 ? <button className="btn pink" disabled={!!busy} onClick={create}>Create project</button> : null}
+    <div className="pj-shell nw">
+      <aside className="pj-side" aria-label="New project">
+        <div className="pj-bar"><Link href="/studio" className="pj-bp" aria-label="Brand Platform home"><img src="/lp-logo.svg" alt="" /><span className="bp-sub">Brand Platform</span></Link><Link className="btn ic pj-back" href="/studio"><ArrowLeft size={15} strokeWidth={1.75} aria-hidden />Projects</Link></div>
+        <p className="pj-side-name" title={client}>{client.trim() || 'New project'}</p>
+        <ol className="nw-steps" aria-label="Steps">
+          {STEPS.map((s, i) => <li key={s.title} className={'nw-step' + (i === step ? ' on' : i < step ? ' done' : '')} aria-current={i === step ? 'step' : undefined}>
+            <span className="nw-dot">{i < step ? <Check size={12} strokeWidth={2.5} aria-hidden /> : i + 1}</span>
+            <span className="nw-step-t"><span>{s.title}</span><span className="nw-step-s">{sub[i]}</span></span>
+          </li>)}
+        </ol>
+        <div className="nw-side-pg" aria-hidden><i style={{ width: `${Math.round(overall * 100)}%` }} /></div>
+      </aside>
+      <div className="pj-main">
+        <header className="pj-head">
+          <h1 className="pj-title"><span className="pj-title-c">New project</span><span className="pj-title-t">{STEPS[step].title}</span></h1>
+          <div className="pj-acts"><span className="mute nw-of">Step {step + 1} of {STEPS.length}</span></div>
+          <span className="nw-top-pg" aria-hidden><i style={{ width: `${Math.round(overall * 100)}%` }} /></span>
+        </header>
+        <div className={'nw-col' + (questions ? ' wide' : '')}>
+
+          {step === 0 ? <>
+            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className="nw-spark" /><h2>Start with the Figma file</h2><p className="mute">Paste the link to the brand’s guidelines file. The platform reads it, finds the chapters, colours, type and logos, and drafts the guidelines from it.</p></div>
+            <label className="nw-link">
+              <Figma size={18} strokeWidth={1.75} aria-hidden />
+              <input autoFocus value={figma} onChange={(e) => setFigma(e.target.value.trim())} placeholder="https://www.figma.com/design/…" aria-label="Figma file link" spellCheck={false} />
+              {peeking ? <span className="nw-pulse" aria-label="Opening the file" /> : peek ? <Check size={16} strokeWidth={2.25} className="nw-ok" aria-label="File found" /> : null}
+            </label>
+            {figma && !isFigma(figma) ? <p className="mute nw-note">That doesn’t look like a Figma file link yet.</p> : null}
+            {peekErr ? <p className="nw-err">{peekErr}</p> : null}
+
+            {peek ? <div className="nw-file nw-in">
+              {peek.thumbnail ? <img className="nw-thumb" src={peek.thumbnail} alt="" /> : <span className="nw-thumb" />}
+              <div className="nw-file-b">
+                <p className="nw-file-n">{peek.file}</p>
+                <p className="mute nw-file-m">{peek.pages.length} pages{peek.lastModified ? ` · ${ago(peek.lastModified)}` : ''}</p>
+                <div className="nw-pages">{peek.pages.slice(0, 10).map((p) => { const tag = p.name === peek.guidelines ? 'Guidelines' : p.name === peek.assets ? 'Assets' : ''; return <span key={p.id} className={'nw-page' + (tag ? ' on' : '')}>{tag ? <i /> : null}{p.name}{tag ? <em>{tag}</em> : null}</span>; })}</div>
+              </div>
+            </div> : null}
+            {peek && !peek.assets && !otherAssets ? <button type="button" className="nw-text-btn" onClick={() => setOtherAssets(true)}>No Assets page in this file. Are the logos and colours in another file?</button> : null}
+            {otherAssets ? <div className="nw-field"><label htmlFor="fa">Brand assets file <span className="mute">(optional)</span></label><input id="fa" className="in" value={assetsUrl} onChange={(e) => setAssetsUrl(e.target.value.trim())} placeholder="Link to the file with the logos, colours and type" />{assetsUrl && !isFigma(assetsUrl) ? <p className="mute nw-note">That doesn’t look like a Figma file link yet.</p> : null}</div> : null}
+
+            <div className="nw-field"><label htmlFor="c">Client {peek && !clientTyped && client ? <span className="nw-auto"><Wand2 size={12} strokeWidth={2} aria-hidden />From the file’s name</span> : null}</label>
+              <input id="c" className="in nw-big" value={client} onChange={(e) => { setClient(e.target.value); setClientTyped(true); }} placeholder="e.g. Tileyard" /></div>
+            <div className="nw-field"><label htmlFor="l">The brand in one line <span className="mute">(optional)</span></label>
+              <input id="l" className="in" value={line} onChange={(e) => setLine(e.target.value)} placeholder="e.g. A creative campus for music and the arts in King’s Cross" /></div>
+            <button type="button" className={'nw-more' + (more ? ' open' : '')} onClick={() => setMore(!more)} aria-expanded={more}><ChevronDown size={14} strokeWidth={2} aria-hidden />Tell Claude more for the first draft</button>
+            {more ? <div className="nw-field nw-in"><textarea id="b" className="in nw-ta" rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Who it’s for, the tone of voice, what the guidelines are for, anything the file doesn’t say" aria-label="Notes for the first draft" /></div> : null}
+          </> : null}
+
+          {step === 1 ? <>
+            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className={'nw-spark' + (scanDone ? '' : ' live')} />
+              <h2>{scanDone ? `Here’s what’s in ${found.file || 'the file'}` : scanFailed ? 'The scan stopped' : `Reading ${found.file || peek?.file || 'the file'}…`}</h2>
+              <p className="mute">{scanDone ? 'Check the tier and add the typefaces, then build. The questions can wait for the Review tab.' : 'Everything found shows up here as it’s found. You can check the tier and add the typefaces while it reads.'}</p></div>
+            <div className="nw-scan">
+              <ProgressBar {...scanProgress} label={scanDone ? 'Read' : scanProgress.label} failed={scanFailed} />
+              <ol className="nw-ticks">{(scanSteps.length ? scanSteps : SCAN_PHASES.map((p) => ({ title: p.label, desc: '', state: 'waiting' as const }))).map((s) => <li key={s.title} className={'nw-tick ' + s.state} title={s.desc}><span className="nw-tick-d">{s.state === 'done' ? <Check size={10} strokeWidth={3} aria-hidden /> : null}</span>{s.title}</li>)}</ol>
+            </div>
+            {scanFailed ? <div className="nw-card"><p>The scan stopped: {scan?.error}</p><button className="btn solid" onClick={startScan}>Read the file again</button> <span className="mute">Uses the same project; nothing is duplicated.</span></div> : null}
+
+            {found.chapters ? <section className="nw-card nw-in" aria-label="Chapters">
+              <p className="nw-card-h"><Layers size={15} strokeWidth={1.75} aria-hidden />{found.chapters.length} chapters<span className="mute">{found.stats ? `${found.stats.frames} frames · ${found.stats.texts} text layers` : ''}</span></p>
+              <ol className="nw-chaps">{found.chapters.map((c, i) => <li key={c.id} style={{ animationDelay: `${i * 60}ms` }}><span>{String(i + 1).padStart(2, '0')}</span>{c.title}</li>)}</ol>
+            </section> : null}
+            {found.colours?.length ? <section className="nw-card nw-in" aria-label="Colours">
+              <p className="nw-card-h"><Palette size={15} strokeWidth={1.75} aria-hidden />{found.colours.length} colours</p>
+              <div className="nw-sw">{found.colours.map((c, i) => <span key={c.hex + i} style={{ animationDelay: `${i * 50}ms` }}><i style={{ background: c.hex }} />{c.hex.toUpperCase()}</span>)}</div>
+            </section> : null}
+            {found.type?.length ? <section className="nw-card nw-in" aria-label="Type">
+              <p className="nw-card-h"><Type size={15} strokeWidth={1.75} aria-hidden />{detected.length} {detected.length === 1 ? 'typeface' : 'typefaces'}</p>
+              <div className="nw-type">{detected.map((f) => { const sizes = [...new Set((found.type || []).filter((t) => family(t.font) === f).map((t) => Math.round(t.size)))].sort((a, b) => b - a); return <div key={f}><span className="nw-aa" style={{ fontFamily: `"${f}", var(--font)` }}>Aa</span><span><b>{f}</b><span className="mute">{sizes.slice(0, 6).join(' · ')} px</span></span></div>; })}</div>
+            </section> : null}
+            {found.assets?.length ? <section className="nw-card nw-in" aria-label="Logos and assets">
+              <p className="nw-card-h"><ImageIcon size={15} strokeWidth={1.75} aria-hidden />{found.stats?.assets || found.assets.length} logos and assets</p>
+              <div className="nw-assets">{found.assets.map((a, i) => <figure key={a.id} style={{ animationDelay: `${i * 60}ms` }}>{a.url ? <img src={a.url} alt="" /> : <span />}<figcaption title={a.name}>{a.name}</figcaption></figure>)}</div>
+            </section> : null}
+            {scanId && !scanDone && !scanFailed && scanCurrent >= 4 ? <section className="nw-card nw-think nw-in" aria-live="polite"><Sparkles size={15} strokeWidth={1.75} aria-hidden /><span>Claude is reading the guidelines and drafting rules and questions{line || brief ? ', with what you told it about the brand' : ''}…</span></section> : null}
+            {scanDone ? <section className="nw-card nw-in nw-q" aria-label="Questions">
+              <p className="nw-card-h"><Sparkles size={15} strokeWidth={1.75} aria-hidden />{items.length} {items.length === 1 ? 'thing' : 'things'} for you to check</p>
+              <p className="mute">Proposed rules, gaps and conflicts in the file. Open ones use the suggested answer until you change them.</p>
+              <button type="button" className="btn" onClick={() => setQuestions(!questions)} aria-expanded={questions}>{questions ? 'Hide the questions' : 'Answer them now'}</button>
+            </section> : null}
+            {scanDone && questions && scan ? <Review initial={items} figmaKey={scan.figma_key} scanId={scanId!} /> : null}
+
+            <section className="nw-card" aria-label="Guide tier">
+              <p className="nw-card-h">How deep the guidelines go{suggested ? <span className="nw-auto"><Wand2 size={12} strokeWidth={2} aria-hidden />{tier && tier !== suggested ? 'Changed from the suggestion' : 'Suggested from the file'}</span> : null}</p>
+              <div className="nw-tiers" role="radiogroup" aria-label="Guide tier">{TIERS.map((t) => <button key={t.id} type="button" role="radio" aria-checked={chosenTier === t.id} className={'nw-tier' + (chosenTier === t.id ? ' on' : '')} onClick={() => setTier(t.id)}><b>{t.label}</b><span className="mute">{t.blurb}</span></button>)}</div>
+            </section>
+            {project ? <section className="nw-card" aria-label="Typefaces">
+              <p className="nw-card-h"><Type size={15} strokeWidth={1.75} aria-hidden />Typefaces</p>
+              <p className="mute">Figma can’t hand over font files, so add them here or later. Trial files are fine for previews; you’ll be reminded to swap in licensed ones before publishing.</p>
+              <FontManager projectId={project.id} detected={detected} />
+            </section> : null}
+          </> : null}
+
+          {step === 2 ? <>
+            <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className="nw-spark live" /><h2>Building {client.trim()}’s first draft</h2><p className="mute">The kit repository, the logos, colours and type, and the online guidelines from the Figma file. The client portal stays in draft until you publish it.</p></div>
+            <ProgressBar {...createProgress} label={createProgress.label || 'Finishing'} failed={!!error} />
+            <div className="nw-sum">
+              <span><b>{found.chapters?.length ?? '–'}</b>chapters</span><span><b>{found.colours?.length ?? '–'}</b>colours</span><span><b>{detected.length || '–'}</b>typefaces</span><span><b>{found.stats?.assets ?? '–'}</b>assets</span><span><b>{TIERS.find((t) => t.id === chosenTier)?.label || '–'}</b>tier</span>
+            </div>
+          </> : null}
+
+          {busy && step === 0 ? <p className="mute">{busy}</p> : null}
+          {error ? <p className="nw-err">{error}</p> : null}
+          <div className="nw-nav">
+            {step === 0 ? <Link className="btn" href="/studio">Cancel</Link> : step === 1 && scanFailed ? <button className="btn" onClick={() => setStep(0)}>Back</button> : <span />}
+            {step === 0 ? <button className="btn pink nw-go" disabled={!ready || !!busy} onClick={startScan}><Sparkles size={15} strokeWidth={1.75} aria-hidden />Read the file</button> : null}
+            {step === 1 ? <button className="btn pink nw-go" disabled={!scanDone || !!busy} onClick={create} title={scanDone ? undefined : 'Ready when the file has been read'}><Wand2 size={15} strokeWidth={1.75} aria-hidden />Build the first draft</button> : null}
+            {step === 2 && error ? <button className="btn" onClick={() => { setStep(1); setError(''); }}>Back</button> : null}
+          </div>
         </div>
       </div>
     </div>
