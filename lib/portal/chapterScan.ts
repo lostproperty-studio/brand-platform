@@ -1,6 +1,6 @@
 import { adminClient } from '@/lib/supabase/server';
 import { readSources, resolvePage } from '@/lib/figma/sources';
-import { readTemplate } from '@/lib/figma/template';
+import { pagesNamedForLayouts, readTemplate } from '@/lib/figma/template';
 import { scanFigmaPage } from '@/lib/figma/scan';
 import { templateChapterId } from '@/lib/portal/templateBuild';
 import { normaliseGuide, type Guide } from '@/lib/portal/guide';
@@ -19,8 +19,8 @@ export async function scanChapters(projectId: string) {
   const had = new Map((prev?.chapters || []).map((c) => [c.id, c]));
   const status = (id: string) => { const c = had.get(id); return c ? { status: 'imported' as const, importedAt: c.importedAt || prev?.generatedAt, edited: !!c.edited } : { status: 'new' as const }; };
   let found: FoundChapter[]; let showcase = 0;
-  if (where.template && where.page) {
-    const t = await readTemplate(src.key, { assets: '', guidelines: where.page });
+  const t = where.template && where.page ? await readTemplate(src.key, { assets: '', guidelines: where.page }) : null;
+  if (t && pagesNamedForLayouts(t)) {
     found = t.chapters.map((c) => { const id = templateChapterId(c.title); return { id, title: c.title, number: c.number, frames: c.frames.length, ...status(id) }; });
     showcase = t.showcase.length;
   } else {

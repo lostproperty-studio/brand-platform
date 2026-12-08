@@ -1,5 +1,5 @@
 import { answer, FORM_KEYS, type BrandForm, type FormKey } from '@/lib/brandForm';
-import { figma } from '@/lib/figma/scan';
+import { chapterTitle, figma } from '@/lib/figma/scan';
 import type { Block, BlockItem, BlockKind, BlockMedia, BoxAlign, BoxStyle, FNode, FrameLook, ItemEl, SectionLayout } from '@/lib/figma/blocks';
 import { SPACE_STEPS } from '@/lib/guideSystem';
 
@@ -209,9 +209,13 @@ export async function readTemplate(fileKey: string, pages: TemplatePages): Promi
 
   // Chapters, in reading order, each matched to its section on the Guidelines page by title
   const cards = findAll(guidePage, (x) => x.name.trim().toLowerCase() === 'chapter' && (x.type === 'INSTANCE' || x.type === 'FRAME' || x.type === 'COMPONENT')).sort(byPos);
-  const sections = top(guidePage).filter((c) => c.type === 'SECTION');
-  const norm = (s: string) => slug(s.replace(/^\d+\s*/, ''));
-  const framesOf = (sec?: N) => (sec ? (sec.children || []).filter((f) => visible(f) && f.type === 'FRAME' && !f.name.startsWith('_') && !isNote(f)).sort(byPos) : []);
+  // A chapter's pages sit in a section, or in a frame named for the chapter ("Chapter 1 - The idea", often an
+  // auto-layout column of pages)
+  const PAGE = new Set(['FRAME', 'INSTANCE', 'COMPONENT']);
+  const isPage = (f: N) => visible(f) && PAGE.has(f.type) && !f.name.startsWith('_') && !isNote(f) && box(f).width >= 800;
+  const sections = top(guidePage).filter((c) => c.type === 'SECTION' || (PAGE.has(c.type) && /^(chapter|ch\.?)\s*\d/i.test(c.name.trim()) && (c.children || []).some(isPage)));
+  const norm = (s: string) => slug(chapterTitle(s).title);
+  const framesOf = (sec?: N) => (sec ? (sec.children || []).filter((f) => visible(f) && (sec.type === 'SECTION' ? f.type === 'FRAME' && !f.name.startsWith('_') && !isNote(f) : isPage(f))).sort(byPos) : []);
   const chapters: TemplateRead['chapters'] = cards.map((c) => {
     const title = filled(named(c, 'title')) || 'Chapter';
     const sec = sections.find((s) => norm(s.name) === norm(title));
@@ -219,10 +223,12 @@ export async function readTemplate(fileKey: string, pages: TemplatePages): Promi
     return { title, number: named(c, 'number'), intro: filled(named(c, 'intro')), thumbNode: thumb && hasImage(thumb) ? thumb.id : undefined, frames: framesOf(sec) };
   }).filter((c) => c.title !== 'Chapter' || c.frames.length);
   // Chapter sections without a card are chapters too, in their place left to right (the layout library and the showcase aren't)
-  for (const sec of [...sections].sort((a, b) => box(a).x - box(b).x)) {
+  const loose = [...sections].sort((a, b) => (chapterTitle(a.name).number ?? 1e9) - (chapterTitle(b.name).number ?? 1e9) || box(a).x - box(b).x);
+  for (const sec of loose) {
     if (/^showcase$/i.test(sec.name.trim()) || chapters.some((c) => norm(c.title) === norm(sec.name))) continue;
     const frames = framesOf(sec); if (!frames.length) continue;
-    chapters.push({ title: sec.name.trim().replace(/^\d+\s*/, ''), number: sec.name.trim().match(/^(\d+)/)?.[1], frames });
+    const t = chapterTitle(sec.name);
+    chapters.push({ title: t.title, number: t.number != null ? String(t.number) : undefined, frames });
   }
 
   // Showcase: the section named showcase; full frames and pairs (left, right) with an image fill
@@ -397,4 +403,15 @@ export function frameToTemplateBlock(f: N, media: (nodeId: string) => BlockMedia
   const ms = pics(f, true).map(toMedia).filter(Boolean) as BlockMedia[];
   if ((kind === 'image' || kind === 'media' || kind === 'split') && !ms.length && !b.heading && !b.body) return null;
   return { ...b, media: ms, side: kind === 'split' ? (() => { const img = pics(f, true)[0]; const t = find(f, 'headline', true) || find(f, 'body', true); return img && t && box(img).x < box(t).x ? 'left' : 'right'; })() : undefined, cols: kind === 'media' ? Math.min(4, Math.max(1, ms.length)) : undefined, kind: kind === 'split' && !ms.length ? 'text' : kind === 'image' && ms.length > 1 ? 'media' : kind };
+}
+
+/** Are the guideline pages named for the layout library's layouts ("text + image", "columns-3-text boxes")? A file can
+ *  be made from the template (Read me, Assets, Guidelines) with its pages designed freely instead; those are read by
+ *  what's on them (text, pictures, frames) rather than by name. */
+export function pagesNamedForLayouts(t: Pick<TemplateRead, 'chapters'>): boolean {
+  const pages = t.chapters.flatMap((c) => c.frames);
+  if (!pages.length) return false;
+  const stub = (): BlockMedia => ({ path: '', w: 1, h: 1, kind: 'photo' });
+  const named = pages.filter((f) => { try { return !!frameToTemplateBlock(f, stub); } catch { return false; } }).length;
+  return named / pages.length >= 0.5;
 }
