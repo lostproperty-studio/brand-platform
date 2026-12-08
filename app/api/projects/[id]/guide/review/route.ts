@@ -16,7 +16,7 @@ export const maxDuration = 300;
 // "start" reads the guide and returns structured notes (direction kept apart from proofing); "chat" talks them through.
 const Msg = z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(8000) });
 const Body = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('start'), depth: z.enum(['big', 'detail', 'both']), chapter: z.string().max(200).nullable().optional(), focus: z.string().max(1000).optional() }),
+  z.object({ mode: z.literal('start'), depth: z.enum(['big', 'detail', 'both']), chapter: z.string().max(200).nullable().optional(), focus: z.string().max(1000).optional(), tier: z.enum(['essentials', 'standard', 'comprehensive']).optional() }),
   z.object({ mode: z.literal('chat'), messages: z.array(Msg).min(1).max(40), selection: z.array(z.string().max(80)).max(60).optional(), chapter: z.string().max(200).nullable().optional(), notes: z.string().max(12000).optional() })
 ]);
 
@@ -48,11 +48,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!g) return NextResponse.json({ error: 'Build the guidelines first.' }, { status: 400 });
   const client = p?.client || 'the client';
   const playbook = await getPlaybook();
-  const tier = tierOf(content);
+  // How deep to judge: chosen in the review, else what the project was set to
+  const tier = (b.data.mode === 'start' ? b.data.tier : undefined) || tierOf(content);
   const { data: others } = await sb.from('projects').select('id, content->guide').neq('id', id).order('updated_at', { ascending: false }).limit(20);
   const bench = benchmark((others || []).map((o) => normaliseGuide((o as unknown as { guide?: Guide }).guide)).filter(Boolean) as Guide[]);
   const about = aboutMd(readForm(p?.content));
-  const standard = `THE STUDIO'S STANDARD\n${playbook.house}\n\n${tier ? `THIS GUIDE IS ${tierLabel(tier).toUpperCase()} TIER. IT SHOULD COVER:\n${tierOutline(playbook, tier)}` : 'The tier is not set yet.'}${bench ? `\n\n${bench}` : ''}`;
+  const standard = `THE STUDIO'S STANDARD\n${playbook.house}\n\n${tier ? `THIS GUIDE IS ${tierLabel(tier).toUpperCase()} TIER. IT SHOULD COVER:\n${tierOutline(playbook, tier)}` : 'No tier chosen: judge against the house rules only.'}${bench ? `\n\n${bench}` : ''}`;
 
   if (b.data.mode === 'start') {
     const { depth, chapter, focus } = b.data;

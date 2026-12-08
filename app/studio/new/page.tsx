@@ -6,10 +6,9 @@ import { ArrowLeft, Check, ChevronDown, Figma, Image as ImageIcon, LayoutTemplat
 import { Review, type Item } from '@/components/Review';
 import { FontManager } from '@/components/FontManager';
 import { ProgressBar, useProgress, type Phase } from '@/components/Progress';
-import { TIERS, type Tier } from '@/lib/playbook';
 
 // New project, in three steps: paste the Figma file (the client's name and its pages are read from it), watch it
-// being read (what's found shows as it's found, while you check the tier and add the typefaces), then build.
+// being read (what's found shows as it's found, while you add the typefaces), then build.
 // The review questions can be answered here or later from the project's Review tab.
 
 type Step = { title: string; desc: string; state: 'waiting' | 'running' | 'done' };
@@ -32,8 +31,6 @@ const SCAN_PHASES: Phase[] = [{ label: 'Opening the Figma file', expected: 6 }, 
 const CREATE_PHASES: Phase[] = [{ label: 'Building the kit and the repository', expected: 45 }, { label: 'Bringing in logos, fonts and colours', expected: 45 }];
 const isFigma = (u: string) => /figma\.com\/(file|design|proto)\/[A-Za-z0-9]{10,}/.test(u);
 const ago = (iso: string | null) => { if (!iso) return ''; const d = (Date.now() - new Date(iso).getTime()) / 86400e3; return d < 1 ? 'edited today' : d < 2 ? 'edited yesterday' : d < 30 ? `edited ${Math.round(d)} days ago` : `edited ${new Date(iso).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`; };
-/** How deep the guidelines go, suggested from how much is in the file */
-const suggestTier = (f: Found): Tier | undefined => { const n = f.chapters?.length; if (!n) return undefined; const frames = f.stats?.frames || 0; return n >= 8 || frames > 140 ? 'comprehensive' : n >= 5 || frames > 50 ? 'standard' : 'essentials'; };
 const family = (font: string) => font.replace(/\s+\d+$/, '').replace(/\s*\b(trial|test)\b\s*/gi, ' ').replace(/\s+/g, ' ').trim();
 
 /** Something the scan found: shown in full as it's found, then folded into a one-line summary after a few seconds
@@ -68,7 +65,6 @@ export default function NewProject() {
   const [line, setLine] = useState('');
   const [brief, setBrief] = useState('');
   const [more, setMore] = useState(false);
-  const [tier, setTier] = useState<Tier | undefined>();
   const [project, setProject] = useState<{ id: string; slug: string; figma: string } | null>(null);
   const [scanId, setScanId] = useState<string | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
@@ -96,8 +92,6 @@ export default function NewProject() {
   }, [figma]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const found: Found = scan?.meta || {};
-  const suggested = suggestTier(found);
-  const chosenTier = tier || suggested;
   const detected = useMemo(() => found.fonts?.length ? found.fonts : [...new Set((found.type || []).map((t) => family(t.font)))].filter(Boolean).slice(0, 3), [found.type, found.fonts]);
   const scanSteps = scan?.steps || [];
   const scanCurrent = scan ? Math.max(scanSteps.findIndex((x) => x.state === 'running'), scanSteps.filter((x) => x.state === 'done').length) : -1;
@@ -145,7 +139,6 @@ export default function NewProject() {
   async function create() {
     if (!project) return;
     setError(''); setStep(2);
-    if (chosenTier) await fetch(`/api/projects/${project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tier: chosenTier }) });
     setBusy('Building'); setCreatePhase(0);
     const k = await fetch(`/api/projects/${project.id}/kit?direct=1`, { method: 'POST' });
     if (!k.ok) { setError('The kit build failed: ' + (await k.text()).slice(0, 200)); setBusy(''); setCreatePhase(-1); return; }
@@ -255,10 +248,6 @@ export default function NewProject() {
             </section> : null}
             {scanDone && questions && scan ? <Review initial={items} figmaKey={scan.figma_key} scanId={scanId!} /> : null}
 
-            <section className="nw-card" aria-label="Guide tier">
-              <p className="nw-card-h">How deep the guidelines go{suggested ? <span className="nw-auto"><Wand2 size={12} strokeWidth={2} aria-hidden />{tier && tier !== suggested ? 'Changed from the suggestion' : 'Suggested from the file'}</span> : null}</p>
-              <div className="nw-tiers" role="radiogroup" aria-label="Guide tier">{TIERS.map((t) => <button key={t.id} type="button" role="radio" aria-checked={chosenTier === t.id} className={'nw-tier' + (chosenTier === t.id ? ' on' : '')} onClick={() => setTier(t.id)}><b>{t.label}</b><span className="mute">{t.blurb}</span></button>)}</div>
-            </section>
             {project ? <section className="nw-card" aria-label="Typefaces">
               <p className="nw-card-h"><Type size={15} strokeWidth={1.75} aria-hidden />Typefaces</p>
               <FontManager projectId={project.id} detected={detected} />
@@ -269,7 +258,7 @@ export default function NewProject() {
             <div className="nw-hero"><Sparkles size={18} strokeWidth={1.75} aria-hidden className="nw-spark live" /><h2>Building {client.trim()}’s first draft</h2></div>
             <ProgressBar {...createProgress} label={createProgress.label || 'Finishing'} failed={!!error} />
             <div className="nw-sum">
-              <span><b>{found.chapters?.length ?? '–'}</b>chapters</span><span><b>{found.colours?.length ?? '–'}</b>colours</span><span><b>{detected.length || '–'}</b>typefaces</span><span><b>{found.stats?.assets ?? '–'}</b>assets</span><span><b>{TIERS.find((t) => t.id === chosenTier)?.label || '–'}</b>tier</span>
+              <span><b>{found.chapters?.length ?? '–'}</b>chapters</span><span><b>{found.colours?.length ?? '–'}</b>colours</span><span><b>{detected.length || '–'}</b>typefaces</span><span><b>{found.stats?.assets ?? '–'}</b>assets</span>
             </div>
           </> : null}
 

@@ -21,9 +21,9 @@ import type { PortalComment } from '@/lib/comments';
 import { defaultSystem, spaceName, systemCss, systemFor, type GuideSystem, type TypeId } from '@/lib/guideSystem';
 import { textProps } from '@/lib/textStyle';
 import { fontFaceCss, type ProjectFont } from '@/lib/fonts';
-import { ChevronDown, House, AlignLeft, Columns3, ExternalLink, Eye, EyeOff, GripVertical, Heading, GalleryHorizontal, UnfoldVertical, Image as ImageIcon, Images, LayoutGrid, PanelLeft, PanelTop, Palette, Plus, Quote, RefreshCw, FilePlus2, TriangleAlert, ScanSearch, Trash2, Upload, type LucideIcon } from 'lucide-react';
+import { ChevronDown, House, AlignLeft, Columns3, ExternalLink, Eye, EyeOff, GripVertical, Heading, GalleryHorizontal, UnfoldVertical, Image as ImageIcon, Images, LayoutGrid, PanelLeft, PanelTop, Palette, Plus, Quote, RefreshCw, FilePlus2, TriangleAlert, Trash2, Upload, type LucideIcon } from 'lucide-react';
 import { TimedProgress } from '@/components/Progress';
-import { tierLabel, type Tier } from '@/lib/playbook';
+import type { Tier } from '@/lib/playbook';
 import { ChapterCover } from '@/components/portal/ChapterCover';
 import { coverKind } from '@/lib/portal/covers';
 import { HistoryPanel, PeerLayer, Roundels, useCollab, type Incoming, type Me } from '@/components/Collab';
@@ -32,8 +32,7 @@ import { History, MessageSquare } from 'lucide-react';
 import { LayersPanel, type LayerAt, type LayerDrop } from '@/components/LayersPanel';
 import { nodeFor } from '@/components/Collab';
 import { useSpellCheck } from '@/components/SpellCheck';
-import type { ChapterSuggestion } from '@/lib/portal/drafts';
-import { Lightbulb, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 export const KINDS: [BlockKind, string][] = [['divider', 'Subsection headline'], ['text', 'Text'], ['columns', 'Auto layout'], ['grid', 'Grid'], ['statement', 'Statement'], ['split', 'Text + image'], ['image', 'Full-width image'], ['media', 'Images'], ['carousel', 'Carousel'], ['swatches', 'Colour swatches'], ['spacer', 'Spacer']];
 export const BOXES: [BoxStyle, string][] = [['none', 'None'], ['corners', 'Corner marks'], ['outline', 'Outline'], ['fill', 'Fill']];
@@ -145,18 +144,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
       : mode === 'add' ? (j.added?.chapters || j.added?.sections ? `Added ${n(j.added.chapters, 'new chapter')} and ${n(j.added.sections, 'new section')} from Figma. Everything else is as you left it.` : 'Nothing new in Figma. Everything is as you left it.')
       : mode === 'fresh' ? `Started over: ${n(j.chapters, 'chapter')} built fresh from Figma.` : `Updated ${n(j.chapters, 'chapter')} from Figma. Your edits were kept.`;
     if (r.ok) collabRef.current?.reloadOthers();
-    j0.current = j;
-    setMsg(r.ok ? done + gapText(j.gaps) : 'The rebuild didn’t finish: ' + (j.error || r.status) + (/token|can’t find/i.test(j.error || '') ? '' : ' Try again in a minute; Figma is sometimes busy.'));
-    router.refresh();
-  }
-  const gapText = (x?: { tier: string | null; drafts: number; missing: number; error?: string }) => !x ? (j0.current?.suggested ? ` ${j0.current.suggested} chapter${j0.current.suggested === 1 ? '' : 's'} added by an earlier version became suggestions.` : '') : x.error ? ' The tier check didn’t run: ' + x.error : !x.tier ? ' Set a tier on the Overview to have gaps drafted.' : ` ${x.drafts} draft section${x.drafts === 1 ? '' : 's'} and ${x.missing} missing item${x.missing === 1 ? '' : 's'} for the ${tierLabel(x.tier as Tier)} tier.`;
-  const j0 = useRef<{ suggested?: number } | null>(null);
-  async function checkGaps() {
-    setBusy(true); setMsg('Checking against the tier and drafting the gaps…');
-    const r = await fetch(`/api/projects/${projectId}/guide/drafts`, { method: 'POST' });
-    const j = await r.json().catch(() => ({}));
-    setBusy(false);
-    setMsg(r.ok ? 'Checked.' + gapText(j) : j.error || 'The check didn’t finish.');
+    setMsg(r.ok ? done : 'The rebuild didn’t finish: ' + (j.error || r.status) + (/token|can’t find/i.test(j.error || '') ? '' : ' Try again in a minute; Figma is sometimes busy.'));
     router.refresh();
   }
   const [dismissed, setDismissed] = useState<string[]>((content.dismissedSlots as string[]) || []);
@@ -437,15 +425,6 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
   const known = useMemo(() => [slug, ...(g?.dictionary || []), ...fonts.map((f) => f.name || ''), ...colours.map((c) => c.name),
     ...((((content as { voice?: { fields?: Record<string, string> } } | undefined)?.voice?.fields) || {}).vocabulary || '').split(/[\n,]/)].filter(Boolean), [slug, g?.dictionary, fonts, colours, content]);
   const spell = useSpellCheck({ root: '.ve-blocks, .ve-chhead', known, onAdd: (w) => { const g0 = latest.current; if (g0) commit({ ...g0, dictionary: [...new Set([...(g0.dictionary || []), w])] }); } });
-  // Chapters the tier calls for that aren't in the guidelines: suggestions only, added when the studio says so
-  const [suggs, setSuggs] = useState<ChapterSuggestion[]>(((content as { chapterSuggestions?: ChapterSuggestion[] } | undefined)?.chapterSuggestions) || []);
-  useEffect(() => { setSuggs(((content as { chapterSuggestions?: ChapterSuggestion[] } | undefined)?.chapterSuggestions) || []); }, [content]);
-  async function settleSuggestion(sg: ChapterSuggestion, take: boolean) {
-    const rest = suggs.filter((x) => x.slot !== sg.slot); setSuggs(rest);
-    if (take && g) { const c: GuideChapter = { id: `draft-${sg.slot}`, key: null, slot: sg.slot, title: sg.title, kicker: '', lede: '', blocks: sg.blocks, rules: [], edited: true }; setChapters([...g.chapters.filter((x) => x.id !== c.id), c]); setChId(c.id); setSel(null); }
-    const dismissed = ((content as { dismissedSlots?: string[] } | undefined)?.dismissedSlots) || [];
-    await fetch(`/api/projects/${projectId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: { chapterSuggestions: rest, ...(take ? {} : { dismissedSlots: [...new Set([...dismissed, sg.slot])] }) } }) }).catch(() => {});
-  }
   // Panel number fields select their value when you click in, so typing replaces it straight away, as in Figma
   useEffect(() => {
     const pick = (e: FocusEvent) => { const t = e.target as HTMLInputElement; if (t?.matches?.(':is(.dp, .sw, .fk) input:is([type=number], [type=text], :not([type]))')) requestAnimationFrame(() => { try { t.select(); } catch { /* not selectable */ } }); };
@@ -1122,8 +1101,6 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
   // The chapter's label, title and introduction use the same toolbar as any other text
   const chText = (k: string, cls: string) => { const t = textProps(ch?.styles?.[k]); return { className: [cls, t.className].filter(Boolean).join(' '), style: t.style, on: sel?.block === CHAPTER && sel.el === k, onFocus: () => setSel({ block: CHAPTER, el: k }) }; };
   const setChStyle = (field: string, st: TextStyle, key?: string) => ch && setCh({ styles: { ...(ch.styles || {}), [field]: st }, edited: true }, key && `ch:${field}:${key}`);
-  const all = g.chapters.flatMap((c) => c.blocks);
-  const nDraft = all.filter((b) => b.draft === 'draft').length, nMissing = all.filter((b) => b.draft === 'missing').length;
   const chDrafts = (c: GuideChapter) => c.blocks.filter((b) => b.draft).length;
   const accept = (b: Block) => editBlock(b.id, { draft: undefined, draftNote: undefined });
   const removeBlock = (b: Block) => ch && setBlocks(ch.blocks.filter((x) => x.id !== b.id));
@@ -1137,8 +1114,6 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
         <button className="btn solid ic" disabled={busy} onClick={() => setRebuildOpen(true)} aria-haspopup="dialog"><RefreshCw size={15} strokeWidth={1.75} aria-hidden />Import from Figma</button>
         <a className="btn ic" href={`/p/${slug}/guidelines`} target="_blank" rel="noopener"><ExternalLink size={15} strokeWidth={1.75} aria-hidden />Preview as client</a>
         <button className={'btn ic' + (showHidden ? ' solid' : '')} aria-pressed={showHidden} onClick={() => setShowHidden(!showHidden)}>{showHidden ? <Eye size={15} strokeWidth={1.75} aria-hidden /> : <EyeOff size={15} strokeWidth={1.75} aria-hidden />}{showHidden ? 'Showing hidden' : 'Show hidden'}{hiddenCount ? ` (${hiddenCount})` : ''}</button>
-        <span className="ve-tier">{tier ? `${tierLabel(tier)} tier` : 'No tier set'}{nDraft || nMissing ? ` · ${[nDraft ? `${nDraft} draft${nDraft === 1 ? '' : 's'} to check` : '', nMissing ? `${nMissing} missing` : ''].filter(Boolean).join(' · ')}` : ''}</span>
-        {tier ? <button className="btn ic" disabled={busy} onClick={checkGaps}><ScanSearch size={15} strokeWidth={1.75} aria-hidden />Check for gaps</button> : <a className="btn" href="?tab=overview">Set a tier</a>}
         <div className="ve-who">
           <button type="button" className="btn ic" onClick={() => { setCommentsOpen(commentsOpen ? false : { only: null }); setHistoryOpen(false); }} aria-pressed={!!commentsOpen}><MessageSquare size={15} strokeWidth={1.75} aria-hidden />Comments{openComments ? <i className="cm-n">{openComments}</i> : null}</button>
           <button type="button" className="btn ic" onClick={() => { setHistoryOpen(!historyOpen); setCommentsOpen(false); }} aria-pressed={historyOpen}><History size={15} strokeWidth={1.75} aria-hidden />History</button>
@@ -1170,14 +1145,6 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
             return c.id !== chId ? [row] : [row, <ol key={c.id + '-s'} className="ve-secs" aria-label={`Sections in ${c.title}`}>{c.blocks.map((b, k) => (b.hidden && !showHidden ? null : <li key={b.id} draggable onDragStart={() => setDrag({ kind: 'block', id: b.id })} onDragOver={(e) => { if (drag?.kind === 'block') { e.preventDefault(); setOver(b.id); } }} onDrop={() => { if (drag?.kind === 'block') moveBlock(drag.id, b.id); setDrag(null); setOver(null); }} onDragEnd={() => { setDrag(null); setOver(null); }} className={(sel?.block === b.id ? 'on' : '') + (over === b.id && drag?.kind === 'block' ? ' over' : '') + (b.hidden ? ' off' : '')}>
               <button onClick={() => { setSel({ block: b.id }); document.querySelector(`[data-block="${b.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}><span className="n">{secNo(c.blocks, b)}</span><span className="t">{(b.heading || b.eyebrow || layoutLabel(b)).replace(/\s+/g, ' ').slice(0, 48)}</span></button>
             </li>))}<li className="ve-secs-add"><button onClick={() => setPicker({ at: c.blocks.length })}><Plus size={12} strokeWidth={2} aria-hidden />Section</button></li></ol>]; })}
-          {suggs.length ? <div className="ve-suggs" aria-label="Suggested chapters">
-            <p className="ve-label"><Lightbulb size={11} strokeWidth={2} aria-hidden /> Suggested for the tier</p>
-            {suggs.map((sg) => <div key={sg.slot} className="ve-sugg" title={sg.note || undefined}>
-              <span className="ve-sugg-t">{sg.title}</span>
-              <button className="ve-linkbtn" onClick={() => settleSuggestion(sg, true)} aria-label={`Add ${sg.title} as a chapter`}>Add</button>
-              <button className="ve-eye" onClick={() => settleSuggestion(sg, false)} aria-label={`Dismiss ${sg.title}`} data-tip="Dismiss"><X size={13} strokeWidth={1.75} aria-hidden /></button>
-            </div>)}
-          </div> : null}
           {g.chapters.some((c) => c.removed) ? <div className="ve-removed"><button className="ve-linkbtn" onClick={() => setShowRemoved(!showRemoved)} aria-expanded={showRemoved}>Deleted chapters ({g.chapters.filter((c) => c.removed).length})</button>
             {showRemoved ? g.chapters.filter((c) => c.removed).map((c) => <div key={c.id} className="ve-removed-row"><span>{c.title}</span><button className="ve-linkbtn" onClick={() => setChapters(g.chapters.map((x) => (x.id === c.id ? { ...x, removed: false } : x)))}>Restore</button></div>) : null}</div> : null}
           <button className="btn ic" style={{ marginTop: 8 }} onClick={() => { const c: GuideChapter = { id: 'custom-' + uid(), key: null, title: 'New chapter', kicker: '', lede: '', edited: true, blocks: [], rules: [] }; setChapters([...g.chapters, c]); setChId(c.id); setSel(null); }}><Plus size={15} strokeWidth={1.75} aria-hidden />Chapter</button>
@@ -1221,7 +1188,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
                 <div key={b.id}>
                   {b.draft ? <div className={'ve-draft ' + b.draft} role="note">
                     <span className="ve-draft-tag">{b.draft === 'draft' ? 'Draft, check this' : 'Missing'}</span>
-                    <span className="ve-draft-note">{b.draftNote}{b.draft === 'missing' && b.body ? ` For this tier: ${b.body}` : ''}</span>
+                    <span className="ve-draft-note">{b.draftNote}{b.draft === 'missing' && b.body ? ` Needed: ${b.body}` : ''}</span>
                     {b.draft === 'draft' ? <><button className="btn solid" onClick={() => accept(b)}>Accept</button><button className="btn" onClick={() => removeBlock(b)}>Delete</button></>
                       : <><button className="btn solid" onClick={() => editBlock(b.id, { draft: undefined, draftNote: undefined, body: '' })}>Write it now</button><button className="btn" onClick={() => { removeBlock(b); dismissSlot(b.slot); }} title="Not needed for this client; it won’t be flagged again">Not needed</button></>}
                     <span className="mute">Hidden from the client until accepted.</span>
@@ -1299,7 +1266,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
         {keysOpen ? <Shortcuts onClose={() => setKeysOpen(false)} /> : null}
         {makeFor ? <MakeDialog onMake={make} onClose={() => setMakeFor(null)} aspect={makeFor.aspect} /> : null}
         {iconAt && g ? <IconPicker set={g.icons?.set || 'lucide'} onSet={(set) => { if (set !== (g.icons?.set || 'lucide') && set !== 'custom') commit({ ...(latest.current || g), icons: { set } }); }} onPick={putIcon} onClose={() => setIconAt(null)} /> : null}
-        {g ? <CreativeDirector projectId={projectId} guide={g} chapterId={chId} history={readSessions(content)} known={known} goTo={reviewGoTo} apply={reviewApply} rewrite={reviewRewrite} focusOn={reviewFocus()} open={reviewOpen} setOpen={setReviewOpen} onCount={setReviewCount} /> : null}
+        {g ? <CreativeDirector projectId={projectId} tier={tier} guide={g} chapterId={chId} history={readSessions(content)} known={known} goTo={reviewGoTo} apply={reviewApply} rewrite={reviewRewrite} focusOn={reviewFocus()} open={reviewOpen} setOpen={setReviewOpen} onCount={setReviewCount} /> : null}
         <style dangerouslySetInnerHTML={{ __html: systemCss(sys) }} />
       </div>
       {ask ? <Confirm ask={ask} onClose={() => setAsk(null)} /> : null}

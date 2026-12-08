@@ -3,6 +3,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, Compass, CornerDownRight, Crosshair, History, MessageSquare, Plus, RotateCw, ScanText, SpellCheck2, Square, X } from 'lucide-react';
 import { LpMark } from '@/components/portal/LpMark';
 import type { Guide } from '@/lib/portal/guide';
+import { TIERS, type Tier } from '@/lib/playbook';
 import { guideMap, type BigNote, type Depth, type DetailNote, type Ref, type ReviewSession } from '@/lib/review/director';
 import { applyForm, findInconsistencies, type ConsistencyGroup } from '@/lib/review/consistency';
 
@@ -36,8 +37,8 @@ function Said({ text, onGo, label }: { text: string; onGo: (ref: string) => void
   return <div className="cd-said">{blocks}</div>;
 }
 
-export function CreativeDirector({ projectId, guide, chapterId, history: initialHistory = [], known = [], goTo, apply, rewrite, open, setOpen, onCount, focusOn }: {
-  projectId: string; guide: Guide; chapterId: string; open: boolean; setOpen: (o: boolean) => void; onCount?: (n: number) => void;
+export function CreativeDirector({ projectId, tier: tier0, guide, chapterId, history: initialHistory = [], known = [], goTo, apply, rewrite, open, setOpen, onCount, focusOn }: {
+  projectId: string; /** How deep the review judges the guide */ tier?: Tier; guide: Guide; chapterId: string; open: boolean; setOpen: (o: boolean) => void; onCount?: (n: number) => void;
   /** Earlier sessions, newest first */ history?: ReviewSession[];
   /** How the brand writes its own words: the dictionary, names, vocabulary */ known?: string[];
   /** What's selected in the editor: Review helps with just that */ focusOn?: { label: string; refs: string[] } | null;
@@ -48,6 +49,8 @@ export function CreativeDirector({ projectId, guide, chapterId, history: initial
   const [s, setS] = useState<ReviewSession | null>(null);
   const [view, setView] = useState<'home' | 'session' | 'history'>('home');
   const [scope, setScope] = useState<string>(chapterId);
+  const [tier, setTier] = useState<Tier | undefined>(tier0);
+  const pickTier = (t: Tier) => { setTier(t); fetch(`/api/projects/${projectId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tier: t }) }).catch(() => {}); };
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [err, setErr] = useState('');
@@ -107,7 +110,7 @@ export function CreativeDirector({ projectId, guide, chapterId, history: initial
 
   async function review(depth: Depth) {
     setBusy(true); setErr('');
-    const r = await fetch(`/api/projects/${projectId}/guide/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'start', depth, chapter: scope || null }) }).catch(() => null);
+    const r = await fetch(`/api/projects/${projectId}/guide/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'start', depth, chapter: scope || null, tier }) }).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
     setBusy(false);
     if (!r?.ok || !j.session) { setErr(j.error || 'The review couldn’t run just now. Try again.'); return; }
@@ -205,6 +208,12 @@ export function CreativeDirector({ projectId, guide, chapterId, history: initial
           <div className="cd-seg" role="radiogroup" aria-label="What to look at">
             <button type="button" role="radio" aria-checked={!!scope} className={scope ? 'on' : ''} onClick={() => setScope(chapterId)}>{chapterName(chapterId)}</button>
             <button type="button" role="radio" aria-checked={!scope} className={!scope ? 'on' : ''} onClick={() => setScope('')}>Whole guide</button>
+          </div>
+        </div>
+        <div className="cd-where">
+          <span>Judged as</span>
+          <div className="cd-seg" role="radiogroup" aria-label="How deep the guide should go">
+            {TIERS.map((t) => <button key={t.id} type="button" role="radio" aria-checked={tier === t.id} className={tier === t.id ? 'on' : ''} onClick={() => pickTier(t.id)} title={t.blurb}>{t.label}</button>)}
           </div>
         </div>
         {focusOn && focusOn.refs.length ? <div className="cd-focus">
