@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Check, ChevronDown, Figma, Image as ImageIcon, Layers, Palette, Sparkles, Type, Wand2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Figma, Image as ImageIcon, LayoutTemplate, Layers, Palette, Sparkles, Type, Wand2 } from 'lucide-react';
 import { Review, type Item } from '@/components/Review';
 import { FontManager } from '@/components/FontManager';
 import { ProgressBar, useProgress, type Phase } from '@/components/Progress';
@@ -18,6 +18,7 @@ type Found = {
   file?: string; page?: string; chapters?: { id: string; title: string }[]; stats?: { frames: number; texts: number; assets: number };
   colours?: { hex: string; count: number }[]; type?: { font: string; size: number; count: number; sample?: string }[];
   assets?: { id: string; name: string; w: number; h: number; url?: string | null }[]; questions?: number;
+  layouts?: { name: string; chapter: string; thumb?: string | null }[]; layoutsNamed?: boolean;
 };
 type Scan = { status: string; steps: Step[]; meta: Found; error?: string; figma_key: string };
 
@@ -33,6 +34,24 @@ const ago = (iso: string | null) => { if (!iso) return ''; const d = (Date.now()
 /** How deep the guidelines go, suggested from how much is in the file */
 const suggestTier = (f: Found): Tier | undefined => { const n = f.chapters?.length; if (!n) return undefined; const frames = f.stats?.frames || 0; return n >= 8 || frames > 140 ? 'comprehensive' : n >= 5 || frames > 50 ? 'standard' : 'essentials'; };
 const family = (font: string) => font.replace(/\s+\d+$/, '').replace(/\s*\b(trial|test)\b\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+
+/** Something the scan found: shown in full as it's found, then folded into a one-line summary after a few seconds
+ *  (or straight away if it was found before the page opened). Open again with a click. */
+function Found({ label, icon, title, peek, children }: { label: string; icon: React.ReactNode; title: string; peek: React.ReactNode; children: React.ReactNode }) {
+  const [open, setOpen] = useState(true);
+  const touched = useRef(false);
+  useEffect(() => { const t = setTimeout(() => { if (!touched.current) setOpen(false); }, 6000); return () => clearTimeout(t); }, []);
+  return (
+    <section className={'nw-found nw-in' + (open ? ' open' : '')} aria-label={label}>
+      <button type="button" className="nw-found-h" aria-expanded={open} onClick={() => { touched.current = true; setOpen(!open); }}>
+        <span className="nw-found-i">{icon}</span><span className="nw-found-t">{title}</span>
+        <span className="nw-found-p" aria-hidden>{peek}</span>
+        <ChevronDown size={14} strokeWidth={2} aria-hidden className="nw-found-c" />
+      </button>
+      <div className="nw-found-b"><div>{children}</div></div>
+    </section>
+  );
+}
 
 export default function NewProject() {
   const router = useRouter();
@@ -200,22 +219,27 @@ export default function NewProject() {
             </div>
             {scanFailed ? <div className="nw-card"><p>The scan stopped: {scan?.error}</p><button className="btn solid" onClick={startScan}>Read the file again</button> <span className="mute">Uses the same project; nothing is duplicated.</span></div> : null}
 
-            {found.chapters ? <section className="nw-card nw-in" aria-label="Chapters">
-              <p className="nw-card-h"><Layers size={15} strokeWidth={1.75} aria-hidden />{found.chapters.length} chapters<span className="mute">{found.stats ? `${found.stats.frames} frames · ${found.stats.texts} text layers` : ''}</span></p>
+            {found.chapters ? <Found label="Chapters" icon={<Layers size={15} strokeWidth={1.75} />} title={`${found.chapters.length} chapters`}
+              peek={found.chapters.slice(0, 3).map((c) => c.title).join(', ') + (found.chapters.length > 3 ? '…' : '')}>
+              <p className="mute nw-found-m">{found.stats ? `${found.stats.frames} frames · ${found.stats.texts} text layers on “${found.page}”` : ''}</p>
               <ol className="nw-chaps">{found.chapters.map((c, i) => <li key={c.id} style={{ animationDelay: `${i * 60}ms` }}><span>{String(i + 1).padStart(2, '0')}</span>{c.title}</li>)}</ol>
-            </section> : null}
-            {found.colours?.length ? <section className="nw-card nw-in" aria-label="Colours">
-              <p className="nw-card-h"><Palette size={15} strokeWidth={1.75} aria-hidden />{found.colours.length} colours</p>
+            </Found> : null}
+            {found.colours?.length ? <Found label="Colours" icon={<Palette size={15} strokeWidth={1.75} />} title={`${found.colours.length} colours`}
+              peek={<span className="nw-mini-sw">{found.colours.slice(0, 8).map((c, i) => <i key={i} style={{ background: c.hex }} />)}</span>}>
               <div className="nw-sw">{found.colours.map((c, i) => <span key={c.hex + i} style={{ animationDelay: `${i * 50}ms` }}><i style={{ background: c.hex }} />{c.hex.toUpperCase()}</span>)}</div>
-            </section> : null}
-            {found.type?.length ? <section className="nw-card nw-in" aria-label="Type">
-              <p className="nw-card-h"><Type size={15} strokeWidth={1.75} aria-hidden />{detected.length} {detected.length === 1 ? 'typeface' : 'typefaces'}</p>
+            </Found> : null}
+            {found.type?.length ? <Found label="Type" icon={<Type size={15} strokeWidth={1.75} />} title={`${detected.length} ${detected.length === 1 ? 'typeface' : 'typefaces'}`} peek={detected.join(', ')}>
               <div className="nw-type">{detected.map((f) => { const sizes = [...new Set((found.type || []).filter((t) => family(t.font) === f).map((t) => Math.round(t.size)))].sort((a, b) => b - a); return <div key={f}><span className="nw-aa" style={{ fontFamily: `"${f}", var(--font)` }}>Aa</span><span><b>{f}</b><span className="mute">{sizes.slice(0, 6).join(' · ')} px</span></span></div>; })}</div>
-            </section> : null}
-            {found.assets?.length ? <section className="nw-card nw-in" aria-label="Logos and assets">
-              <p className="nw-card-h"><ImageIcon size={15} strokeWidth={1.75} aria-hidden />{found.stats?.assets || found.assets.length} logos and assets</p>
+            </Found> : null}
+            {found.assets?.length ? <Found label="Logos and assets" icon={<ImageIcon size={15} strokeWidth={1.75} />} title={`${found.stats?.assets || found.assets.length} logos and assets`}
+              peek={<span className="nw-mini-th">{found.assets.slice(0, 4).map((a) => a.url ? <img key={a.id} src={a.url} alt="" /> : null)}</span>}>
               <div className="nw-assets">{found.assets.map((a, i) => <figure key={a.id} style={{ animationDelay: `${i * 60}ms` }}>{a.url ? <img src={a.url} alt="" /> : <span />}<figcaption title={a.name}>{a.name}</figcaption></figure>)}</div>
-            </section> : null}
+            </Found> : null}
+            {found.layouts?.length ? <Found label="Section layouts" icon={<LayoutTemplate size={15} strokeWidth={1.75} />} title={`${found.layouts.length} section layouts`}
+              peek={<span className="nw-mini-th wide">{found.layouts.slice(0, 3).map((l, i) => l.thumb ? <img key={i} src={l.thumb} alt="" /> : null)}</span>}>
+              <p className="mute nw-found-m">{found.layoutsNamed ? 'The layouts from the studio template this file uses. Each becomes a section in the online guidelines.' : 'A typical page from each chapter. The online guidelines lay each chapter out like this.'}</p>
+              <div className="nw-layouts">{found.layouts.map((l, i) => <figure key={i} style={{ animationDelay: `${i * 70}ms` }}>{l.thumb ? <img src={l.thumb} alt="" /> : <span />}<figcaption><span>{l.name}</span><span className="mute">{l.chapter}</span></figcaption></figure>)}</div>
+            </Found> : null}
             {scanId && !scanDone && !scanFailed && scanCurrent >= 4 ? <section className="nw-card nw-think nw-in" aria-live="polite"><Sparkles size={15} strokeWidth={1.75} aria-hidden /><span>Claude is reading the guidelines and drafting rules and questions{line || brief ? ', with what you told it about the brand' : ''}…</span></section> : null}
             {scanDone ? <section className="nw-card nw-in nw-q" aria-label="Questions">
               <p className="nw-card-h"><Sparkles size={15} strokeWidth={1.75} aria-hidden />{items.length} {items.length === 1 ? 'thing' : 'things'} for you to check</p>
