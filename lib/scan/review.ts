@@ -77,11 +77,18 @@ export async function claudeItems(scan: FigmaScan, client: string, about?: { lin
     max_tokens: 32000,
     system: SYSTEM + `\n\nTHE STUDIO PLAYBOOK (how Lost Property writes guidelines; word proposals in this style)\n${(await getPlaybook()).house}`,
     tools: [{ name: 'save_review', description: 'Save the review items.', input_schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { chapter: { type: 'string' }, kind: { type: 'string', enum: ['asset', 'value', 'rule', 'conflict', 'issue', 'question'] }, title: { type: 'string' }, found: { type: 'string' }, proposal: { type: 'string' }, input: { type: 'string', enum: ['confirm', 'choice', 'multi', 'text'] }, options: { type: 'array', items: { type: 'string' } }, recommend: { type: 'string' }, node_id: { type: ['string', 'null'] }, swatches: { type: 'array', items: { type: 'object', properties: { hex: { type: 'string' }, label: { type: 'string' } }, required: ['hex', 'label'] } } }, required: ['chapter', 'kind', 'title', 'found'] } } }, required: ['items'] } }],
-    tool_choice: { type: 'tool', name: 'save_review' },
+    // This model doesn't take a forced tool choice; the system prompt asks for the tool, and a reply in text is read too
+    tool_choice: { type: 'auto' },
     messages: [{ role: 'user', content: JSON.stringify(compact) }]
   }).finalMessage();
   const call = res.content.find((b) => b.type === 'tool_use');
-  if (!call || call.type !== 'tool_use') throw new Error(res.stop_reason === 'max_tokens' ? 'The review was too long to finish in one go. Try again, or split the Figma page.' : 'Claude didn’t return a review. Try the scan again.');
+  if (!call || call.type !== 'tool_use') {
+    // Answered in text instead of with the tool: read the list from the text
+    const said = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    const fromText = parseItems(said.slice(Math.max(0, said.indexOf('['))));
+    if (fromText?.length) return fromText.map(mendItem).map((it) => ReviewItem.safeParse(it)).filter((r) => r.success).map((r) => r.data!);
+    throw new Error(res.stop_reason === 'max_tokens' ? 'The review was too long to finish in one go. Try again, or split the Figma page.' : 'Claude didn’t return a review. Try the scan again.');
+  }
   // Item by item, so one malformed item is mended or dropped instead of stopping the whole scan
   // The list can come back written out as text; a review cut off at the length limit keeps the items it finished
   let raw: unknown = (call.input as { items?: unknown } | null)?.items;
