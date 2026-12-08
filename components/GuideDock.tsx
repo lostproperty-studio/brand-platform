@@ -94,7 +94,7 @@ export function Toolbar({ sel, setSel, ch, setBlocks, editBlock, onReset, onDele
 /** Figma's shortcuts, as they work here */
 export const SHORTCUTS: [string, string][] = [
   ['V', 'Select (put a tool down)'], ['T', 'Text tool'], ['F', 'Frame tool'], ['⇧⌘K', 'Place image'],
-  ['⌘D', 'Duplicate'], ['⌘G  ⇧⌘G', 'Group selected texts in an auto layout, or ungroup (Labs)'], ['⌫', 'Delete'], ['⇧⌘H', 'Show or hide the section'], ['⌘[  ⌘]', 'Move earlier or later'], ['⌥⌘↑  ⌥⌘↓', 'Move the section up or down'],
+  ['⌘D', 'Duplicate'], ['⇧A  ⌥⇧A', 'Add auto layout to the selection, or remove it'], ['⌘G  ⌥⌘G', 'Group or frame the selection'], ['⇧⌘G', 'Ungroup'], ['⌘C  ⌘X  ⌘V', 'Copy, cut and paste frames and what’s in them'], ['[  ]', 'Send to back, bring to front'], ['Right-click a layer', 'More: group, frame, auto layout, paste'], ['⌫', 'Delete'], ['⇧⌘H', 'Show or hide the section'], ['⌘[  ⌘]', 'Move earlier or later'], ['⌥⌘↑  ⌥⌘↓', 'Move the section up or down'],
   ['Enter', 'Select inside'], ['⇧Enter', 'Select the parent'], ['Esc', 'Select the parent, then deselect'],
   ['⌥⌘T', 'Text styles and spacing'], ['⌘Z  ⇧⌘Z', 'Undo, redo'], ['⇧?', 'These shortcuts']
 ];

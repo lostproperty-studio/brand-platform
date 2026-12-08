@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowRight, Ban, Link2, Link2Off, CornerDownLeft, Eye, EyeOff, Image as ImageIcon, ImageOff, ImageUp, Minus, Palette, Plus, Scan, Video } from 'lucide-react';
+import { ArrowDown, ArrowRight, Ban, Grid2x2, LayoutTemplate, Link2, Link2Off, Shapes, WrapText, Eye, EyeOff, Image as ImageIcon, ImageOff, ImageUp, Minus, Palette, Plus, Scan, Video } from 'lucide-react';
 import { fillMedia, type BoxAlign, type FrameLook } from '@/lib/figma/blocks';
 import { FillPicker } from '@/components/FillPicker';
+import { isAuto } from '@/lib/frames';
 import { ScaleSelect } from '@/components/GuideStyles';
 
 // A frame in the design panel, laid out like Figma's: Auto layout (flow, resizing, alignment, gap, padding, clip),
@@ -56,6 +57,11 @@ export function FramePanel({ look = {}, set, palette, upload, layout, sizing = t
   measure?: () => { w: number; h: number } | null;
 }) {
   const p = (patch: Partial<FrameLook>, key?: string) => set({ ...look, ...patch }, key);
+  // Auto layout, as in Figma: Freeform (off, things stack with the frame's spacing), vertical, horizontal or a grid
+  const auto = isAuto(look, layout?.align);
+  const flowNow: 'free' | 'col' | 'row' | 'grid' = !auto ? 'free' : look.flow === 'grid' ? 'grid' : look.flow === 'row' || look.flow === 'wrap' ? 'row' : 'col';
+  const setFlow = (v: 'free' | 'col' | 'row' | 'grid') => p(v === 'free' ? { auto: false } : { auto: true, flow: v === 'col' ? undefined : v === 'row' ? (look.flow === 'wrap' ? 'wrap' : 'row') : v }, 'flow');
+  const spread = flowNow === 'row' ? layout?.align?.x === 'between' : layout?.align?.y === 'between';
   const [picker, setPicker] = useState<'fill' | 'stroke' | null>(null);
   const kind = look.fill?.type || 'none';
   const media = fillMedia(look);
@@ -76,11 +82,12 @@ export function FramePanel({ look = {}, set, palette, upload, layout, sizing = t
     if (ratio) p({ ratio, sh: undefined }, 'ratio');
   }
   return <>
-    <section className="dp-sec tx" aria-label="Auto layout">
-      <p className="dp-h">{layout ? 'Auto layout' : 'Layout'}</p>
+    <section className="dp-sec tx" aria-label={auto ? 'Auto layout' : 'Layout'}>
+      <p className="dp-h">{auto ? 'Auto layout' : 'Layout'}{layout ? <span className="dp-h-x"><button type="button" className={'tx-ic fp-al' + (auto ? ' on' : '')} onClick={() => setFlow(auto ? 'free' : 'col')} aria-pressed={auto} aria-label={auto ? 'Remove auto layout' : 'Use auto layout'} data-tip={auto ? 'Remove auto layout ⌥⇧A' : 'Use auto layout ⇧A'}><LayoutTemplate {...I} /></button></span> : null}</p>
       {layout ? <><div className="tx-lab">Flow</div>
-        <div className="fp-row"><Seg value={look.flow || 'col'} set={(v) => p({ flow: v === 'col' ? undefined : v })} label="Flow" opts={[['col', 'Vertical', <ArrowDown key="v" {...I} />], ['row', 'Horizontal', <ArrowRight key="h" {...I} />], ['wrap', 'Wrap', <CornerDownLeft key="w" {...I} />]]} /></div></> : null}
-      {sizing ? <><div className="tx-lab">Resizing</div>
+        <div className="fp-row fp-flow"><Seg value={flowNow} set={setFlow} label="Flow" opts={[['free', 'Freeform', <Shapes key="f" {...I} />], ['col', 'Vertical', <ArrowDown key="v" {...I} />], ['row', 'Horizontal', <ArrowRight key="h" {...I} />], ['grid', 'Grid', <Grid2x2 key="g" {...I} />]]} />
+          <button type="button" className={'tx-ic fp-wrap' + (look.flow === 'wrap' && auto ? ' on' : '')} disabled={!auto || (flowNow !== 'row')} onClick={() => p({ flow: look.flow === 'wrap' ? 'row' : 'wrap' })} aria-pressed={look.flow === 'wrap'} aria-label="Wrap onto new rows" data-tip="Wrap"><WrapText {...I} /></button></div></> : null}
+      {sizing ? <><div className="tx-lab">{auto || !layout ? 'Resizing' : 'Dimensions'}</div>
         <div className="fp-wh"><SizeField axis="W" value={look.sw} fallback="fill" set={(v) => p({ sw: v, swPct: undefined }, 'sw')} shown={size?.w} />
           <SizeField axis="H" value={locked ? undefined : look.sh} fallback="hug" follows={locked} shown={locked ? (typeof look.sw === 'number' && r ? look.sw / r : size?.h) : size?.h}
             set={(v) => {
@@ -90,15 +97,30 @@ export function FramePanel({ look = {}, set, palette, upload, layout, sizing = t
             }} />
           <button type="button" className={'fp-lock' + (locked ? ' on' : '')} onClick={toggleLock} aria-pressed={locked} aria-label={locked ? 'Unlock the proportions' : 'Lock the proportions'} data-tip={locked ? `Proportions locked at ${look.ratio}` : 'Lock aspect ratio'}>{locked ? <Link2 {...I} /> : <Link2Off {...I} />}</button>
         </div></> : null}
-      {layout ? <div className="fp-ag">
+      {layout && !auto ? <><div className="tx-lab">Spacing</div><div className="tx-2"><ScaleSelect value={layout.gap} auto={layout.gapRule} set={layout.setGap} label="Space between items" icon={<span className="tx-glyph">↕</span>} /></div></> : null}
+      {layout && auto && flowNow !== 'grid' ? <div className="fp-ag">
         <div><div className="tx-lab">Alignment</div>{layout.alignGrid}</div>
-        <div><div className="tx-lab">Gap</div><ScaleSelect value={layout.gap} auto={layout.gapRule} set={layout.setGap} label="Gap between items" /></div>
+        <div><div className="tx-lab">Gap</div>
+          {spread ? <div className="fp-auto">Auto</div> : <ScaleSelect value={layout.gap} auto={layout.gapRule} set={layout.setGap} label="Gap between items" />}
+          <select className="tx-in fp-gapmode" value={spread ? 'auto' : 'fixed'} onChange={(e) => { const a = layout.align || {}; const ax = flowNow === 'row' ? 'x' : 'y'; layout.setAlign({ ...a, [ax]: e.target.value === 'auto' ? 'between' : 'start' }); }} aria-label="Gap: fixed, or spread the items out (space between)"><option value="fixed">Fixed gap</option><option value="auto">Auto (space between)</option></select>
+        </div>
       </div> : null}
-      <div className="tx-lab">Padding</div>
+      {layout && auto && flowNow === 'grid' ? <div className="fp-ag">
+        <div><div className="tx-lab">Grid</div><div className="fp-grid" role="group" aria-label="Columns">
+          <button type="button" onClick={() => p({ gridCols: Math.max(1, (look.gridCols || 2) - 1) }, 'gc')} aria-label="Fewer columns"><Minus size={12} strokeWidth={2} aria-hidden /></button>
+          <span>{look.gridCols || 2} × Auto</span>
+          <button type="button" onClick={() => p({ gridCols: Math.min(12, (look.gridCols || 2) + 1) }, 'gc')} aria-label="More columns"><Plus size={12} strokeWidth={2} aria-hidden /></button></div></div>
+        <div><div className="tx-lab">Gap</div>
+          <ScaleSelect value={layout.gap} auto={layout.gapRule} set={layout.setGap} label="Gap between columns" icon={<span className="tx-glyph">↔</span>} />
+          <ScaleSelect value={look.gapY} auto={layout.gap ?? layout.gapRule} set={(n) => p({ gapY: n }, 'gapY')} label="Gap between rows" icon={<span className="tx-glyph">↕</span>} />
+        </div>
+      </div> : null}
+      {layout && auto && flowNow === 'row' && look.flow === 'wrap' ? <><div className="tx-lab">Gap between rows</div><div className="tx-2"><ScaleSelect value={look.gapY} auto={layout.gap ?? layout.gapRule} set={(n) => p({ gapY: n }, 'gapY')} label="Gap between rows" icon={<span className="tx-glyph">↕</span>} /></div></> : null}
+      {auto || !layout ? <><div className="tx-lab">Padding</div>
       <div className="tx-2">
         <ScaleSelect value={look.padX ?? look.pad} auto={layout?.padRule ?? 0} set={(n) => p({ padX: n, pad: undefined }, 'padX')} label="Padding left and right" icon={<span className="tx-glyph">↔</span>} />
         <ScaleSelect value={look.padY ?? look.pad} auto={layout?.padRule ?? 0} set={(n) => p({ padY: n, pad: undefined }, 'padY')} label="Padding top and bottom" icon={<span className="tx-glyph">↕</span>} />
-      </div>
+      </div></> : null}
       <label className="fp-check"><input type="checkbox" checked={look.clip ?? !hasContent} onChange={(e) => p({ clip: e.target.checked })} />Clip content</label>
     </section>
 

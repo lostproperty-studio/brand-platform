@@ -21,10 +21,10 @@ export function textProps(s?: TextStyle): { style?: React.CSSProperties; classNa
     ...(s.wrap ? { textWrap: s.wrap } : {}),
     ...(s.opacity !== undefined && s.opacity < 100 ? { opacity: s.opacity / 100 } : {}),
     ...(s.paraGap !== undefined ? { '--pgap': `${s.paraGap}px` } : {}),
-    ...(s.w ? { width: s.w, maxWidth: '100%' } : {}), ...(s.h ? { height: s.h } : {}),
+    ...(s.sw === 'hug' ? { width: 'max-content', maxWidth: '100%' } : s.w ? { width: s.w, maxWidth: '100%' } : {}), ...(s.h ? { height: s.h, overflow: 'hidden' } : {}),
     ...(s.trim ? { textBox: 'trim-both cap alphabetic' } : {})
   };
-  const className = [s.case === 'sentence' ? 'tc-sentence' : '', s.ts ? `ts-${s.ts}` : '', s.list ? `tl-${s.list}` : '', s.paraGap !== undefined ? 'tl-pgap' : '', s.truncate ? 'tl-trunc' : ''].filter(Boolean).join(' ');
+  const className = [s.case === 'sentence' ? 'tc-sentence' : '', s.ts ? `ts-${s.ts}` : '', s.list ? `tl-${s.list}` : '', s.paraGap !== undefined ? 'tl-pgap' : '', s.truncate ? 'tl-trunc' : '', s.sw === 'hug' ? 'tw-hug' : s.w ? 'tw-fixed' : 'tw-fill'].filter(Boolean).join(' ');
   return { style: Object.keys(style).length ? (style as React.CSSProperties) : undefined, className };
 }
 
@@ -36,7 +36,7 @@ export function scaledTextProps(s: TextStyle | undefined, dw?: number): { style?
   const k = (v: number) => `calc(${v} * 100cqw / ${dw})`;
   const style: React.CSSProperties & Record<string, unknown> = { ...t.style };
   if (s.size) style.fontSize = `max(${Math.round(s.size * 0.6 * 10) / 10}px, ${k(s.size)})`;
-  if (s.w) style.width = k(s.w);
+  if (s.w && s.sw !== 'hug') style.width = k(s.w);
   if (s.paraGap !== undefined) style['--pgap'] = k(s.paraGap);
   return { style: style as React.CSSProperties, className: t.className };
 }

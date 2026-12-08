@@ -29,7 +29,8 @@ export type TextCase = 'upper' | 'lower' | 'sentence' | 'title' | 'smallcaps';
 export type TextStyle = { /** One of the guide's text styles (h1–h6, body, caption) instead of the default for this text */ ts?: import('@/lib/guideSystem').TypeId; size?: number; weight?: number; color?: string; font?: string; tracking?: number; leading?: number; case?: TextCase;
   /** Figma's text settings: alignment, decoration, lists, paragraph spacing (px), truncation, wrapping, fill opacity and layer opacity (0–100) */
   align?: 'left' | 'center' | 'right' | 'justify'; decoration?: 'underline' | 'strike'; list?: 'bullet' | 'number'; paraGap?: number; truncate?: boolean; wrap?: 'balance' | 'pretty'; alpha?: number; opacity?: number;
-  /** A fixed width and height for the text box, in px (unset: it hugs its words and fills the width it's given) */ w?: number; h?: number;
+  /** A fixed width and height for the text box, in px (unset: it fills the width it's given, its height hugs its words) */ w?: number; h?: number;
+  /** Width in an auto layout: hug its words (Figma's auto width) or fill the space (the default when no width is set) */ sw?: 'hug' | 'fill';
   /** Trimmed to the cap height and baseline, as Figma sets text boxes */ trim?: boolean };
 /** One element inside a box, in order: a small label, a headline, text or an image */
 /** How a frame looks, as in Figma: a fill (colour, image or video), how an image sits (fill, fit or crop, with zoom
@@ -43,7 +44,10 @@ export type FrameLook = {
   /** Sizing, as in Figma: fill the space, hug the content, or a fixed size in pixels */
   sw?: 'fill' | 'hug' | number; sh?: 'fill' | 'hug' | number;
   /** Width as a share of the parent frame, in % (artwork brought in from Figma keeps its size relative to its card) */ swPct?: number;
-  /** Auto layout of the frame's contents: vertical (default), horizontal, or horizontal wrapping */ flow?: 'col' | 'row' | 'wrap';
+  /** Auto layout on (Figma's ⇧A); off, the contents stack with the frame's spacing. Unset: on when a flow or alignment is set */ auto?: boolean;
+  /** Auto layout of the frame's contents: vertical (default), horizontal, horizontal wrapping, or a grid */ flow?: 'col' | 'row' | 'wrap' | 'grid';
+  /** Grid flow: the number of columns; and the space between rows (wrap and grid), in pixels */ gridCols?: number; gapY?: number;
+  /** A frame inside a frame: the space between what's in it, and how it sits (a section's frames keep theirs on the frame) */ gap?: number; align?: BoxAlign;
   /** Padding across and down, in pixels (overrides pad) */ padX?: number; padY?: number;
   /** Clip content to the frame (default on for frames inside frames) */ clip?: boolean;
   /** Layer opacity and fill opacity, 0–100 */ opacity?: number; fillAlpha?: number;
@@ -53,7 +57,8 @@ export type FrameLook = {
 export type ItemEl = { id: string; kind: 'label' | 'heading' | 'text' | 'image' | 'spacer' | 'frame' | 'icon' | 'button'; text?: string; media?: BlockMedia; /** spacer height, or icon size, in pixels */ size?: number; look?: FrameLook;
   /** An icon from a library (Lucide by default), kept as its SVG so it renders anywhere */ icon?: { set: string; name: string; svg: string }; colour?: string;
   /** A button: where it goes, whether it opens a new tab, and its style (a filled button or a text link) */ href?: string; newTab?: boolean; variant?: 'primary' | 'link';
-  /** Its name in the layers panel, and hidden from the client (still shown, faded, in the editor) */ name?: string; hidden?: boolean };
+  /** Its name in the layers panel, and hidden from the client (still shown, faded, in the editor) */ name?: string; hidden?: boolean;
+  /** The frame element it sits in, when it's inside a frame inside the frame */ parent?: string };
 export type BlockItem = { id: string; label?: string; heading?: string; body?: string; media?: BlockMedia; w?: number; h?: number;
   /** Grid: the column and row it starts on (1-based), when placed exactly as in Figma; otherwise it flows */ col?: number; row?: number;
   /** When set, the box's content as a free list of elements (added with the adding bar), instead of the fixed fields */
@@ -64,7 +69,7 @@ export type BlockItem = { id: string; label?: string; heading?: string; body?: s
   /** Its name in the layers panel, and hidden from the client (still shown, faded, in the editor) */ name?: string; hidden?: boolean;
   /** This frame's own style (stroke, corner marks, fill), over the set's */ box?: BoxStyle };
 /** Content alignment inside a box, like Figma's auto layout: x across, y down; 'between' spreads elements evenly */
-export type BoxAlign = { x?: 'start' | 'center' | 'end'; y?: 'start' | 'center' | 'end' | 'between' };
+export type BoxAlign = { x?: 'start' | 'center' | 'end' | 'between'; y?: 'start' | 'center' | 'end' | 'between' };
 /** A box's elements in order, from its free list or from the fixed fields (image, label, headline, text) */
 export function itemEls(it: BlockItem): ItemEl[] {
   if (it.els) return it.els;

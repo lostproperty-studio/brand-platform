@@ -6163,3 +6163,48 @@ body.wb-dragging, body.wb-dragging * { cursor: grabbing !important; user-select:
   .gb-dw .gb-grid { grid-template-rows: none !important; row-gap: 20px; }
   .gb-dw .gi > .gi-el > [style*="width"] { width: auto !important; }
 }
+
+/* Frames inside frames: what's in a frame is laid out by its auto layout (or stacked, without one); its fill sits behind */
+.fr.holds { flex-direction: column; gap: 14px; }
+.fr.holds > .fr-in { position: absolute; inset: 0; z-index: 0; }
+.fr.holds > .gi-el { position: relative; z-index: 1; min-width: 0; }
+.fr.holds:not(.fixed), .fr.holds:not(:has(.fr-m)) { min-height: 0; }
+.fr.holds.fl-r { flex-direction: row; }
+.fr.holds > .gi-frame-el:not(.hug) { align-self: stretch; }
+.fr.holds > .gi-frame-el:not(.hug) > .fr { width: 100%; }
+.fr.holds.fl-r > .gi-frame-el:not(.hug) { flex: 1 1 0; }
+.gi-frame-el.holds > .fr:not(.fixed) { height: auto; }
+/* Side by side: across is justify, down is align (the other way round from a stack) */
+.fl-r:not(.ga) { align-items: flex-start; }
+.ga.fl-r.ga-x-start { justify-content: flex-start; }
+.ga.fl-r.ga-x-center { justify-content: center; }
+.ga.fl-r.ga-x-end { justify-content: flex-end; }
+.ga.fl-r.ga-x-between { justify-content: space-between; }
+.ga.fl-r.ga-y-start { align-items: flex-start; }
+.ga.fl-r.ga-y-center { align-items: center; }
+.ga.fl-r.ga-y-end { align-items: flex-end; }
+.ga.fl-r.ga-y-between { align-items: stretch; }
+/* Layers: the right-click menu */
+.ly-menu { position: fixed; z-index: 1000; min-width: 220px; padding: 6px; border-radius: 10px; background: #1e1e1e; color: #fff; box-shadow: 0 8px 28px rgba(0,0,0,.28); font: 13px/1 var(--font); }
+.ly-menu button { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+.ly-menu button:hover:not(:disabled), .ly-menu button:focus-visible { background: #0d99ff; outline: none; }
+.ly-menu button:disabled { color: rgba(255,255,255,.35); }
+.ly-menu kbd { font: inherit; color: rgba(255,255,255,.55); }
+.ly-menu button:hover:not(:disabled) kbd { color: rgba(255,255,255,.85); }
+.ly-menu hr { height: 1px; margin: 5px 4px; border: 0; background: rgba(255,255,255,.14); }
+/* Design panel: Layout / Auto layout */
+.fp-al.on { background: rgba(13,153,255,.14); color: #0d99ff; }
+.fp-flow { align-items: center; gap: 6px; }
+.fp-wrap { flex: none; }
+.fp-wrap.on { background: rgba(13,153,255,.14); color: #0d99ff; }
+.fp-wrap:disabled { opacity: .35; cursor: default; }
+.fp-ag > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fp-auto { display: flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--fill); font-size: 12px; font-weight: 500; }
+.fp-gapmode { height: 26px; font-size: 11.5px; color: var(--mute); }
+.fp-grid { display: grid; grid-template-columns: 26px 1fr 26px; align-items: center; height: 64px; border-radius: 8px; background: var(--fill); font-size: 13px; font-weight: 500; text-align: center; }
+.fp-grid button { all: unset; display: grid; place-items: center; height: 100%; cursor: pointer; color: var(--mute); }
+.fp-grid button:hover { color: inherit; }
+/* Text in an auto layout: fill the space, hug the words, or a fixed width */
+.fl-r > .gi-el:has(> .tw-fill), .fr.holds.fl-r > .gi-el:has(> .tw-fill) { flex: 1 1 0; }
+.fl-r > .gi-el:has(> .tw-hug), .fl-r > .gi-el:has(> .tw-fixed) { flex: none; }
+.gi-el:has(> .tw-hug) { max-width: 100%; }

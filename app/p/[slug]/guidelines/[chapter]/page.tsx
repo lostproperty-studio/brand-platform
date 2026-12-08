@@ -1,3 +1,4 @@
+import { withoutFrames } from '@/lib/frames';
 import { textProps } from '@/lib/textStyle';
 import { signMany, signOne } from '@/lib/storage/signed';
 import Link from 'next/link';
@@ -27,8 +28,11 @@ export default async function Chapter({ params }: { params: Promise<{ slug: stri
   if (idx < 0) notFound();
   const c0 = chapters[idx];
   // Labs: texts grouped in their own auto layout show only where the release stage allows; otherwise as before
-  const groupsOn = canSee((await projectStages(ctx.project.id).catch(() => null))?.textGroups || 'studio', ctx.preview);
-  const c = groupsOn ? c0 : { ...c0, blocks: c0.blocks.map((b) => (b.groups ? { ...b, groups: undefined } : b)) };
+  const stages = await projectStages(ctx.project.id).catch(() => null);
+  const groupsOn = canSee(stages?.textGroups || 'studio', ctx.preview);
+  // Labs: frames inside frames and the new auto layout show only where the release stage allows; otherwise as before
+  const framesOn = canSee(stages?.frames || 'studio', ctx.preview);
+  const c = { ...c0, blocks: c0.blocks.map((b0) => { const b = framesOn ? b0 : withoutFrames(b0); return groupsOn || !b.groups ? b : { ...b, groups: undefined }; }) };
   const urls = await signFrames(c.blocks.flatMap(blockPaths));
   const hasCover = c.blocks[0]?.kind === 'cover' && !c.blocks[0].hidden;
   // Subsections: each divider slide starts one (e.g. Wordmark, Symbol, How to use)

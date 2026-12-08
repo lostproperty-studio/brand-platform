@@ -4,7 +4,7 @@
 // together as a picture (a collage, type set over a photo, a mockup, a cropped image, an example with a cross through
 // it) comes in as one locked image rather than being taken apart. Pure function over the REST node tree.
 
-import { ratioOf, type Block, type BlockItem, type FNode, type ItemEl, type TextStyle, type TextCase, type Visual } from './blocks';
+import { ratioOf, type Block, type BlockItem, type FNode, type ItemEl, type TextStyle, type TextCase, type Visual, type SectionLayout } from './blocks';
 
 type RN = FNode & {
   layoutMode?: 'NONE' | 'HORIZONTAL' | 'VERTICAL'; itemSpacing?: number; clipsContent?: boolean;
@@ -69,9 +69,10 @@ function classify(n: RN, page: Box): Kind {
   if (!texts.length) return own || imgs.length ? 'image' : drawn.length ? 'graphic' : stroked(n) || solidOf(n) ? 'graphic' : 'empty';
   if (own) return 'image';
   const ks = kids(n).filter(hasContent);
-  if (ks.length && ks.every((k) => k.type === 'TEXT' || classifyStack(k))) return 'stack';
-  // A frame that only places things side by side (no fill or stroke of its own, nothing overlapping) is opened up
+  // A frame with its own fill or outline is a card, even when it only holds words
   const styled = !!solidOf(n) || stroked(n) || ls.some((l) => l.kind === 'shape' && bg(l));
+  if (ks.length && ks.every((k) => k.type === 'TEXT' || classifyStack(k))) return styled ? 'card' : 'stack';
+  // A frame that only places things side by side (no fill or stroke of its own, nothing overlapping) is opened up
   if (!styled && ks.length > 1) {
     const bs = ks.map(boxOf).filter(Boolean) as Box[];
     if (bs.every((a, i) => bs.every((c, j) => j <= i || overlap(a, c) < Math.min(area(a), area(c)) * 0.05))) return 'wrapper';
@@ -298,9 +299,65 @@ export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: O
   if (!items.some((it) => it.els?.length)) return null;
 
   const block: Omit<Block, 'original'> = {
-    id: frame.id, source: frame.id, kind: 'grid', layout: 'bento', box: 'none', media: [],
+    id: frame.id, source: frame.id, kind: 'grid', layout: closestLayout(items), box: 'none', media: [],
     gridCols: cols.n, gapX: Math.round(cols.g), gapY: 0, rowGaps: rows.gaps, dw: Math.round(A),
     items, styles
   };
   return { block, visuals };
+}
+
+/** The layout in the library a page is closest to, so the editor names it and can switch it like any other. The page
+ *  itself is still placed exactly as in Figma. */
+// A row of 2–3 same-width pictures or panels, each with words in the row
+// directly above or below it, lined up column by column. An intro
+// spanning the section may sit above. Captions above, or single short
+// captions below, read as "captioned"; a label and a line below as "described".
+function captionedCols(all: { it: BlockItem; k: string }[], rows: number[]): SectionLayout | null {
+  const at = (r: number) => all.filter((x) => (x.it.row || 1) === r);
+  const near = (a: BlockItem, b: BlockItem) => Math.abs((a.col || 1) - (b.col || 1)) <= 1;
+  for (let i = 0; i < rows.length; i++) {
+    const body = at(rows[i]);
+    if (body.length < 2 || body.length > 3 || !body.some((x) => x.k !== 'text')) continue;
+    if (!body.every((x) => Math.abs((x.it.w || 1) - (body[0].it.w || 1)) <= 1)) continue;
+    for (const j of [i - 1, i + 1]) {
+      if (j < 0 || j >= rows.length) continue;
+      const caps = at(rows[j]);
+      if (caps.length !== body.length || !caps.every((c) => c.k === 'text')) continue;
+      if (!body.every((b) => caps.some((c) => near(b.it, c.it)))) continue;
+      const rest = all.filter((x) => !body.includes(x) && !caps.includes(x));
+      if (rest.some((x) => x.k !== 'text' || (x.it.row || 1) > Math.min(rows[i], rows[j]))) continue;
+      const short = caps.every((c) => (c.it.els || []).filter((e) => !!e.text).length <= 1);
+      const n = body.length;
+      return j < i || short ? (n === 3 ? 'caps3' : 'caps2') : (n === 3 ? 'pics3' : 'pics2');
+    }
+  }
+  return null;
+}
+
+export function closestLayout(items: BlockItem[]): SectionLayout {
+  const kindOf = (it: BlockItem) => it.els?.length === 1 && it.els[0].kind === 'frame' && it.els[0].look?.fill?.type === 'image' ? 'image' : it.look?.fill || it.look?.stroke ? 'card' : 'text';
+  const all = items.filter((it) => !it.hidden).map((it) => ({ it, k: kindOf(it) }));
+  const of = (k: string) => all.filter((x) => x.k === k);
+  const img = of('image'), txt = of('text'), card = of('card');
+  const rows = [...new Set(items.map((it) => it.row || 1))].sort((a, b) => a - b);
+  const oneRow = rows.length === 1;
+  const left = (x: { it: BlockItem }[]) => Math.min(...x.map((y) => y.it.col || 1));
+  const same = (x: { it: BlockItem }[]) => x.length > 1 && x.every((y) => Math.abs((y.it.w || 1) - (x[0].it.w || 1)) <= 1);
+  if (!img.length && !card.length) return txt.length <= 1 ? 'text' : oneRow && txt.length === 2 ? 'aside-long' : 'text';
+  if (txt.length === 1 && oneRow && left(txt) < left([...img, ...card])) {
+    if (img.length === 1 && !card.length) return 'aside-image';
+    if (img.length === 2 && !card.length) return 'aside-pair';
+    if (card.length >= 2 && !img.length) return 'aside-table';
+    if (img.length + card.length === 2) return 'aside-pair';
+  }
+  if (!txt.length && !card.length && img.length === 1) return 'image';
+  const cols = captionedCols(all, rows);
+  if (cols) return cols;
+  if (!txt.length && !img.length && oneRow && same(card) && card.length <= 4) return (`cols${card.length}`) as SectionLayout;
+  if (!card.length && oneRow && same(img) && img.length <= 3 && txt.length <= 1) return img.length === 3 ? 'caps3' : 'caps2';
+  // Pictures in a row, each with words under it
+  const imgRow = img.length ? img[0].it.row : 0;
+  if (!card.length && same(img) && img.length <= 3 && img.every((x) => x.it.row === imgRow) && txt.filter((t) => (t.it.row || 1) > (imgRow || 1)).length >= img.length) return img.length === 3 ? 'pics3' : 'pics2';
+  if (txt.length === 1 && img.length === 1 && !card.length) return 'split';
+  return 'bento';
 }

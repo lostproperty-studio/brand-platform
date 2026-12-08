@@ -7,12 +7,14 @@ import { layoutLabel } from '@/components/SectionLayouts';
 import { CHAPTER, type Sel, type ToolbarFont } from '@/components/GuideDock';
 import { TypePanel } from '@/components/TypePanel';
 import { FramePanel } from '@/components/FramePanel';
+import { kidsOf } from '@/lib/frames';
 import { ScaleSelect, SpaceCtl } from '@/components/GuideStyles';
 import type { GuideSystem, SpaceRule, TypeId } from '@/lib/guideSystem';
 import {
   AlignEndHorizontal, AlignCenterHorizontal, AlignStartHorizontal, AlignStartVertical, AlignCenterVertical, AlignEndVertical, ArrowLeft, ArrowRight, Captions, Copy, GalleryHorizontal, ImageOff, ImagePlus,
   ImageUp, Images, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, MousePointerClick, MoveHorizontal, MoveVertical, PanelLeft, PanelRight, Plus, RectangleHorizontal, Scan, Sparkles, Square, SquareDashed,
-  Trash2, UnfoldVertical, Type, Columns3, Rows3, Palette, Shapes, Ban, Video, Image as ImageIcon, type LucideIcon
+  Trash2, UnfoldVertical, Type, Columns3, Rows3, Palette, Shapes, Ban, Video, Image as ImageIcon, type LucideIcon,
+  ArrowRightToLine, TextSelect, WrapText
 } from 'lucide-react';
 
 const I = { size: 15, strokeWidth: 1.75, 'aria-hidden': true } as const;
@@ -87,17 +89,27 @@ function PosSec({ x, y }: { x?: Axis; y?: Axis }) {
   </section>;
 }
 
-/** A text box's size: a fixed width and height, or (empty) hugging its words across the width it's given */
+/** A text box's resizing, as in Figma: auto width (it grows with its words), auto height (a set width, the height
+ *  follows) or a fixed size; and its width as fixed, hug or fill in an auto layout */
 function TextSize({ style, setStyle, measure }: { style: TextStyle; setStyle: (p: Partial<TextStyle>, key?: string) => void; measure: () => { w: number; h: number } | null }) {
   const [now, setNow] = useState<{ w: number; h: number } | null>(null);
   useEffect(() => { const t = setTimeout(() => setNow(measure()), 40); return () => clearTimeout(t); }); // eslint-disable-line react-hooks/exhaustive-deps
+  const wMode = style.sw === 'hug' ? 'hug' : style.w ? 'fixed' : 'fill';
+  const mode = style.sw === 'hug' ? 'width' : style.h ? 'fixed' : 'height';
+  const W = () => style.w || (now ? Math.round(now.w) : 240), H = () => style.h || (now ? Math.round(now.h) : 40);
+  const setMode = (m: string) => setStyle(m === 'width' ? { sw: 'hug', w: undefined, h: undefined } : m === 'height' ? { sw: undefined, h: undefined } : { sw: undefined, w: W(), h: H() }, 'rs');
+  const M = [['width', 'Auto width', <ArrowRightToLine key="a" {...I} />], ['height', 'Auto height', <WrapText key="b" {...I} />], ['fixed', 'Fixed size', <TextSelect key="c" {...I} />]] as const;
   return <section className="dp-sec tx" aria-label="Layout"><p className="dp-h">Layout</p>
-    <div className="tx-lab">Size</div>
-    <div className="dp-pos">
-      <Px value={style.w} placeholder={now ? Math.round(now.w) : 'Auto'} set={(n) => setStyle({ w: n || undefined }, 'w')} label="Width" icon={MoveHorizontal} step={8} max={2000} />
-      <Px value={style.h} placeholder={now ? Math.round(now.h) : 'Auto'} set={(n) => setStyle({ h: n || undefined }, 'h')} label="Height" icon={MoveVertical} step={8} max={1200} />
+    <div className="tx-lab">Resizing</div>
+    <div className="tx-seg fp-grow" role="radiogroup" aria-label="Resizing">{M.map(([v, l, ic]) => <button key={v} type="button" role="radio" aria-checked={mode === v} className={mode === v ? 'on' : ''} onClick={() => setMode(v)} aria-label={l} data-tip={l}>{ic}</button>)}</div>
+    <div className="tx-lab">Resizing</div>
+    <div className="fp-wh">
+      <div className="fp-size"><span className="fp-axis">W</span><input type="number" min={8} max={4000} value={style.w ?? ''} placeholder={now ? String(Math.round(now.w)) : ''} onChange={(e) => setStyle({ w: e.target.value ? Number(e.target.value) : undefined, sw: undefined }, 'w')} aria-label="Width in pixels" />
+        <select value={wMode} onChange={(e) => setStyle(e.target.value === 'fixed' ? { w: W(), sw: undefined } : e.target.value === 'hug' ? { sw: 'hug', w: undefined, h: undefined } : { sw: undefined, w: undefined }, 'w')} aria-label="Width sizing"><option value="fixed">Fixed</option><option value="hug">Hug</option><option value="fill">Fill</option></select></div>
+      <div className="fp-size"><span className="fp-axis">H</span><input type="number" min={8} max={4000} value={style.h ?? ''} placeholder={now ? String(Math.round(now.h)) : ''} onChange={(e) => setStyle({ h: e.target.value ? Number(e.target.value) : undefined, ...(e.target.value && style.sw === 'hug' ? { sw: undefined, w: W() } : {}) }, 'h')} aria-label="Height in pixels" />
+        <select value={style.h ? 'fixed' : 'hug'} onChange={(e) => setStyle(e.target.value === 'fixed' ? { h: H(), ...(style.sw === 'hug' ? { sw: undefined, w: W() } : {}) } : { h: undefined }, 'h')} aria-label="Height sizing"><option value="fixed">Fixed</option><option value="hug">Hug</option></select></div>
+      <span />
     </div>
-    {style.w || style.h ? <button type="button" className="dp-link" style={{ alignSelf: 'start' }} onClick={() => setStyle({ w: undefined, h: undefined })}>Hug the words</button> : null}
   </section>;
 }
 
@@ -203,7 +215,7 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
       {framed ? <Row label="Padding" hint="Inside this frame"><SpaceCtl sys={sys} rule="box-pad" own={it.pad ?? b.pad} setRule={(px) => setRule('box-pad', px)} setOwn={(px) => setItem({ pad: px }, 'pad')} label="Padding" /></Row> : null}
     </> : null}
   </Sec> : <>
-    {b.variant !== 'images' ? <FramePanel pageColours={pageColours} look={it.look} set={(l, key) => setItem({ look: l }, key && 'look-' + key)} palette={palette} upload={() => pickImage(b.id, `ilook:${i}`)} onMake={onMake ? () => onMake(b.id, `ilook:${i}`, it.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"]`)} sizing={b.kind === 'columns' || (!!pdf && b.kind === 'grid')} hasContent
+    {b.variant !== 'images' ? <FramePanel pageColours={pageColours} look={it.look} set={(l, key) => setItem({ look: l, ...(!it.els && (l.flow !== it.look?.flow || l.auto !== it.look?.auto) ? { els: itemEls(it), label: undefined, heading: undefined, body: undefined, media: undefined } : {}) }, key && 'look-' + key)} palette={palette} upload={() => pickImage(b.id, `ilook:${i}`)} onMake={onMake ? () => onMake(b.id, `ilook:${i}`, it.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"]`)} sizing={b.kind === 'columns' || (!!pdf && b.kind === 'grid')} hasContent
       layout={{ align: it.align || b.boxAlign, setAlign: (a) => setItem({ align: a }), gap: it.gap ?? b.boxGap, gapRule: sys.space['el-gap'], setGap: (n) => setItem({ gap: n }, 'gap'), padRule: framed ? sys.space['box-pad'] : 0,
         alignGrid: <AlignGrid value={it.align || b.boxAlign} set={(a) => setItem({ align: a })} label="Alignment in this frame" /> }} /> : null}
     <Sec title="Arrange">
@@ -261,7 +273,7 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
     return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
       <Head title="Text" sub={textName(el)} />
       <PosSec {...(inItem() || inSection())} />
-      {pdf ? <TextSize style={style} setStyle={setStyle} measure={() => { const n = document.querySelector<HTMLElement>(`.pd3-stage [data-sel-on]`); return n ? { w: n.offsetWidth, h: n.offsetHeight } : null; }} /> : null}
+      <TextSize style={style} setStyle={setStyle} measure={() => { const n = document.querySelector<HTMLElement>(pdf ? '.pd3-stage [data-sel-on]' : '.ve-blocks .ed.ed-on'); return n ? { w: n.offsetWidth, h: n.offsetHeight } : null; }} />
       {typeSec(style, autoType(b, el, it), setStyle, onDelete, it ? { value: (it.align || b.boxAlign)?.y, set: (y) => setItem({ align: { ...(it.align || b.boxAlign || {}), y } }) } : undefined)}
       {it ? frameSec(false) : spaceAbove(partOf(el))}
     </aside>;
@@ -310,7 +322,9 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
     return <aside className="dp" aria-label="Design panel" onMouseDown={keep}>
       <Head title="Frame" sub={m ? (m.video ? 'Video fill' : 'Image fill') : `In frame ${i + 1}`} />
       <PosSec {...inItem()!} />
-      <FramePanel pageColours={pageColours} look={frameEl.look} set={setLook} palette={palette} upload={() => pickImage(b.id, `look:${i}:${frameEl.id}`)} onMake={onMake ? () => onMake(b.id, `look:${i}:${frameEl.id}`, frameEl.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"] [data-el="${frameEl.id}"] .fr`)} />
+      <FramePanel pageColours={pageColours} look={frameEl.look} set={setLook} palette={palette} upload={() => pickImage(b.id, `look:${i}:${frameEl.id}`)} onMake={onMake ? () => onMake(b.id, `look:${i}:${frameEl.id}`, frameEl.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"] [data-el="${frameEl.id}"] .fr`)} sizing hasContent={kidsOf(it.els || [], frameEl.id).length > 0}
+        layout={frameEl.kind === 'frame' ? { align: frameEl.look?.align, setAlign: (a) => setLook({ ...(frameEl.look || {}), align: a }), gap: frameEl.look?.gap, gapRule: sys.space['el-gap'], setGap: (n) => setLook({ ...(frameEl.look || {}), gap: n }, 'gap'), padRule: 0,
+          alignGrid: <AlignGrid value={frameEl.look?.align} set={(a) => setLook({ ...(frameEl.look || {}), align: a })} label="Alignment in this frame" /> } : undefined} />
       <section className="dp-sec"><div className="dp-foot"><button type="button" className="dp-act danger" onClick={onDelete}><Trash2 {...I} />Delete <kbd>⌫</kbd></button></div></section>
     </aside>;
   }
