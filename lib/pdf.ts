@@ -112,7 +112,8 @@ export type PdfSettings = {
   space: Partial<Record<SpaceRule, number>>;
   /** The logo files to use (kit paths): on light backgrounds and on dark ones. Unset is automatic. */
   logo: { main?: string; light?: string };
-  title: Look & { heading?: string; sub?: string; meta?: string };
+  /** words: show the client's name, subtitle and date on the title slide (off by default: just the logo) */
+  title: Look & { heading?: string; sub?: string; meta?: string; words?: boolean };
   /** 2 once the title slide follows the default of the main logo, centred, on the main colour */
   cover?: 2;
   divider: Look & { number: boolean; intro: boolean };
@@ -189,7 +190,9 @@ export function readPdf(content: unknown, colours: { hex: string }[] = []): PdfS
     headerGap: num(saved.headerGap, D.headerGap, 0, 400), scale: num(saved.scale, D.scale, 0.8, 3),
     styles: saved.styles || {}, space: saved.space || {}, logo: saved.logo || {},
     cover: 2,
-    title: { ...look({ ...cover, logo: 'centre' }, t, placeTo), heading: t?.heading, sub: t?.sub, meta: t?.meta },
+    title: { ...look({ ...cover, logo: 'centre' }, t, placeTo), heading: t?.heading, sub: t?.sub, meta: t?.meta,
+      // Title slides are just the logo, unless words were turned on, or a deck already wrote its own
+      words: t?.words ?? (saved.cover !== 2 && !!(t?.heading || t?.sub || t?.meta)) },
     divider: { ...look({ ...cover, valign: 'hang', logo: 'none' }, d, placeTo), number: d?.number ?? true, intro: d?.intro ?? true },
     section: look({ bg: '#ffffff', ink: '#111111', align: 'left', valign: 'hang', logo: 'none', header: true, pageNumber: true, fit: 'cover', focus: [50, 50], dim: 0 }, saved.section, (p) => (p === 'centre' ? 'centre' : p === 'top' ? 'hang' : undefined)),
     slides, dividers: saved.dividers || {}, skip: saved.skip || []

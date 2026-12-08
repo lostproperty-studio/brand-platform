@@ -131,6 +131,7 @@ export function Slide({ s, ctx, onWords, onAddText }: { s: SlideInfo; ctx: Slide
 
   if (s.kind === 'title') {
     const t = cfg.title, year = new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    if (!t.words) return shell('title', null);
     return shell('title', <div className="pd2-area" style={area}><TextRow spec={spec} cfg={cfg}
       head={<Words tag="h1" id="title" label="Title" value={t.heading} fallback={client} onSave={onWords ? (v) => onWords('heading', v) : undefined} />}
       body={<><Words id="subhead" label="Subtitle" value={t.sub} fallback="Brand guidelines" onSave={onWords ? (v) => onWords('sub', v) : undefined} />
