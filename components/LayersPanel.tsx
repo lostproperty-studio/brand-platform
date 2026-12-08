@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, RectangleHorizontal, Columns3, Eye, EyeOff, Frame, GalleryHorizontal, Image as ImageIcon, LayoutGrid, LayoutPanelTop, MoveVertical, Rows3, Shapes, Type } from 'lucide-react';
 import { itemEls, type BlockItem, type ItemEl } from '@/lib/figma/blocks';
-import { kidsOf } from '@/lib/frames';
+import { isAuto, kidsOf } from '@/lib/frames';
+import type { BoxAlign, FrameLook } from '@/lib/figma/blocks';
 import type { Block } from '@/lib/portal/guide';
 import { CHAPTER, type Sel } from '@/components/GuideDock';
 import { nodeFor } from '@/components/Collab';
@@ -22,6 +23,19 @@ export const elName = (e: ItemEl) => e.name || (e.kind === 'frame' ? (e.look?.fi
   : e.kind === 'image' ? 'Image' : e.kind === 'icon' ? (e.icon?.name || 'Icon').replace(/-/g, ' ') : e.kind === 'spacer' ? `Spacer · ${e.size ?? 32}px` : e.kind === 'button' ? `Button · ${clip(e.text || '')}` : clip(e.text || 'Text'));
 export const itemName = (it: BlockItem, i: number) => it.name || clip(it.label || it.heading || itemEls(it).find((e) => (e.kind === 'label' || e.kind === 'heading') && e.text)?.text || '', 28) || `Frame ${i + 1}`;
 const elIcon = (e: ItemEl) => e.kind === 'button' ? <RectangleHorizontal {...I} /> : e.kind === 'frame' ? (e.look?.fill?.type === 'image' ? <ImageIcon {...I} /> : <Frame {...I} />) : e.kind === 'image' ? <ImageIcon {...I} /> : e.kind === 'icon' ? <Shapes {...I} /> : e.kind === 'spacer' ? <MoveVertical {...I} /> : <Type {...I} />;
+/** A frame's icon, as in Figma's layers: its auto layout (stacked, side by side or a grid, drawn with its alignment),
+ *  or the plain frame icon when it has none */
+function FrameIcon({ look, align }: { look?: FrameLook; align?: BoxAlign }) {
+  if (!isAuto(look, align)) return <Frame {...I} />;
+  const f = look?.flow || 'col';
+  const r = (x: number, y: number, w: number, h: number) => <rect x={x} y={y} width={w} height={h} rx={1} />;
+  const at = (v: string | undefined, size: number, span = 12) => (v === 'center' ? 2 + (span - size) / 2 : v === 'end' ? 14 - size : 2);
+  return <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} aria-hidden>
+    {f === 'grid' ? <>{r(2, 2, 5, 5)}{r(9, 2, 5, 5)}{r(2, 9, 5, 5)}{r(9, 9, 5, 5)}</>
+      : f === 'row' || f === 'wrap' ? <>{r(2.5, at(align?.y, 11), 4, 11)}{r(9.5, at(align?.y, 7), 4, 7)}</>
+        : <>{r(at(align?.x, 11), 2.5, 11, 4)}{r(at(align?.x, 7), 9.5, 7, 4)}</>}
+  </svg>;
+}
 const key = (s: Sel) => `${s.block}|${s.item ?? ''}|${s.el ?? ''}`;
 
 export function LayersPanel({ block, title, sel, multi, select, hide, rename, move, reorder, slide, menu }: {
@@ -142,11 +156,11 @@ export function LayersPanel({ block, title, sel, multi, select, hide, rename, mo
       if (!group || groupOpen) items.forEach((it, i) => {
         const els = itemEls(it);
         const d = (group ? 1 : 0) + o0;
-        rows.push(row({ k: 'i' + it.id, s: { block: b.id, item: i }, depth: 1 + d, icon: <Frame {...I} />, name: itemName(it, i), hidden: it.hidden, at: { i }, kids: els.length > 0, openKey: it.id, drop: 'item', shut: true }));
+        rows.push(row({ k: 'i' + it.id, s: { block: b.id, item: i }, depth: 1 + d, icon: <FrameIcon look={it.look} align={it.align || b.boxAlign} />, name: itemName(it, i), hidden: it.hidden, at: { i }, kids: els.length > 0, openKey: it.id, drop: 'item', shut: true }));
         // What's in the frame, and in each frame inside it
         const walk = (list: ItemEl[], depth: number) => list.forEach((e) => {
           const inner = e.kind === 'frame' ? kidsOf(els, e.id) : []; const ok = it.id + '/' + e.id;
-          rows.push(row({ k: 'e' + it.id + e.id, s: { block: b.id, item: i, el: `${it.id}.${e.id}` }, depth, icon: inner.length ? <Frame {...I} /> : elIcon(e), name: elName(e), hidden: e.hidden, at: { i, el: e.id }, drop: e.kind === 'frame' ? 'frame' : 'el', kids: inner.length > 0, openKey: ok }));
+          rows.push(row({ k: 'e' + it.id + e.id, s: { block: b.id, item: i, el: `${it.id}.${e.id}` }, depth, icon: e.kind === 'frame' && (inner.length || isAuto(e.look, e.look?.align)) ? <FrameIcon look={e.look} align={e.look?.align} /> : elIcon(e), name: elName(e), hidden: e.hidden, at: { i, el: e.id }, drop: e.kind === 'frame' ? 'frame' : 'el', kids: inner.length > 0, openKey: ok }));
           if (inner.length && open[ok] !== false) walk(inner, depth + 1);
         });
         if (open[it.id]) walk(kidsOf(els), 2 + d);
