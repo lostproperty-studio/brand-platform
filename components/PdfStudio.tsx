@@ -843,7 +843,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const docTab = <>
     <section className="pd2-sec" aria-label="Grid">
       <p className="pd2-h">Grid</p>
-      <div className={'pd2-ins' + (cfg.v === 2 ? ' x3' : '')}><Num label="Columns" value={cfg.grid.cols} min={1} max={24} set={(n) => save({ ...cfg, grid: { ...cfg.grid, cols: n } })} />{cfg.v === 2 ? <Num label="Rows" value={cfg.grid.rows || 11} min={1} max={24} set={(n) => save({ ...cfg, grid: { ...cfg.grid, rows: n } })} /> : null}<Num label="Gutter" unit="px" value={cfg.grid.gutter} min={0} max={200} step={1} set={(n) => save({ ...cfg, grid: { ...cfg.grid, gutter: n } })} /></div>
+      <div className="pd2-ins">{cfg.v === 2 ? <Num label="Rows" value={cfg.grid.rows || 11} min={1} max={24} set={(n) => save({ ...cfg, grid: { ...cfg.grid, rows: n } })} /> : null}<Num label="Gutter" unit="px" value={cfg.grid.gutter} min={0} max={200} step={1} set={(n) => save({ ...cfg, grid: { ...cfg.grid, gutter: n } })} /></div>
       <div className="pd2-ins x4" style={{ alignItems: 'end' }}>{margin('top')}{margin('right')}{margin('bottom')}{margin('left')}</div>
       <label className="pd2-check"><input type="checkbox" checked={linked} onChange={() => setLinked(!linked)} />{linked ? <Link2 {...I} /> : <Link2Off {...I} />}Opposite margins move together</label>
       <p className="pd2-note">In pixels of a 1920 × 1080 slide. Every slide’s words and pictures sit on these columns.</p>

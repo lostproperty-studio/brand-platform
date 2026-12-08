@@ -12,7 +12,7 @@ export type Stage = (typeof STAGES)[number];
 
 export const STAGE_LABEL: Record<Stage, string> = { off: 'Off', studio: 'Studio only', beta: 'Client beta', live: 'Live' };
 
-export type FeatureKey = 'director' | 'photographer' | 'plugins' | 'support' | 'facts' | 'textGroups' | 'frames';
+export type FeatureKey = 'director' | 'photographer' | 'plugins' | 'support' | 'facts' | 'textGroups' | 'frames' | 'grid12';
 
 export const FEATURES: Record<FeatureKey, { name: string; about: string; default: Stage }> = {
   director: { name: 'Director', about: 'Plan, shoot and generate short-form video from the brand’s creative direction.', default: 'studio' },
@@ -21,6 +21,7 @@ export const FEATURES: Record<FeatureKey, { name: string; about: string; default
   support: { name: 'Working with Lost Property', about: 'Chat with the Lost Property team from the Ask bar (answered in the studio’s Slack), requests as tickets, and booking paid sessions.', default: 'studio' },
   textGroups: { name: 'Grouped texts', about: 'Texts in a guideline section grouped in their own auto layout frame (⌘G in the guideline editor), with their own gap and alignment.', default: 'studio' },
   frames: { name: 'Frames and auto layout', about: 'Frames inside frames in guideline sections (⌘G, ⌥⌘G, ⇧A in the guideline editor), with Figma’s auto layout: freeform, vertical, horizontal or a grid.', default: 'studio' },
+  grid12: { name: '12-column grid', about: 'Guideline sections on a 12-column grid with square rows, the margin and gutter set in Styles; layouts from the layout library place the content, then anything can be moved. Sections made before stay as they are.', default: 'studio' },
   facts: { name: 'Fact sheet', about: 'A fact sheet in the Writer: names, people, places, times and prices the client keeps up to date, used by the Writer as the truth.', default: 'studio' }
 };
 

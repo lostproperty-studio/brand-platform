@@ -9,7 +9,8 @@ export type TypeId = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'body' | 'caption
 /** font is a typeface role on the project ('display', 'body', 'caption'); leading is a line-height multiple; tracking in em */
 export type TypeDef = { name: string; font: string; weight: number; size: number; leading: number; tracking: number; case?: TextCase };
 export type SpaceRule = 'head-body' | 'intro-content' | 'part' | 'section' | 'box-gap' | 'box-pad' | 'el-gap';
-export type GuideSystem = { type: Record<TypeId, TypeDef>; space: Record<SpaceRule, number>; /** Set when the studio has edited it; otherwise it follows the guidelines */ edited?: boolean };
+export type GuideSystem = { type: Record<TypeId, TypeDef>; space: Record<SpaceRule, number>;
+  /** The 12-column grid's margin and gutter, in pixels of a 1440 frame (unset: the layout library's 96 and 10) */ grid?: { margin: number; gutter: number }; /** Set when the studio has edited it; otherwise it follows the guidelines */ edited?: boolean };
 
 export const TYPE_IDS: TypeId[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'body', 'caption'];
 export const TYPE_USE: Record<TypeId, string> = {
@@ -120,7 +121,7 @@ const WHERE: Record<TypeId, string[]> = {
 export function systemCss(sys: GuideSystem): string {
   const S = '.gsys.gsys';
   const decl = (d: TypeDef) => `font-family: ${fam(d.font)}; font-weight: ${d.weight}; font-size: ${sizeCss(d.size)}; line-height: ${d.leading}; letter-spacing: ${d.tracking}em; text-transform: ${caseCss(d.case)};`;
-  const vars = Object.entries(sys.space).map(([k, v]) => `--sp-${k}: ${v}px;`).join(' ');
+  const vars = Object.entries(sys.space).map(([k, v]) => `--sp-${k}: ${v}px;`).join(' ') + (sys.grid ? ` --g12-m: ${sys.grid.margin}; --g12-g: ${sys.grid.gutter};` : '');
   return [
     `.gsys { ${vars} }`,
     `${S} .pt-blocks:not(.ve-blocks) { gap: clamp(48px, 10vw, var(--sp-section)); }`,
