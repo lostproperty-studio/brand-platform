@@ -53,7 +53,7 @@ export function deterministicItems(scan: FigmaScan): ReviewItem[] {
 
 const SYSTEM = `You prepare a brand kit that people and AI tools will follow exactly.
 You are given a structured scan of a Figma brand guidelines page (text per frame grouped into chapters, colours, type usage, named asset layers).
-Produce review items for a studio designer to confirm. Rules:
+Produce review items for a studio designer to confirm. When the input has "about" or "studio_notes", use them as context on the brand (its audience, tone and what the guidelines are for). Rules:
 - Every rule you propose must be measurable and executable: numbers, minimums, ratios, exact values. Never "give it room to breathe".
 - Prefer reading values from the scan. When the file doesn't define something the kit needs (logo in use: which file on which background, position and scale on the canvas, minimum size; line height; grid), add a kind "rule" item with a concrete proposal and say it was not found. Don't propose clear space rules; Lost Property describes the logo in use instead. Never propose tone of voice or other strategy; flag it as a question if it's missing.
 - Flag contradictions between copy and specimens as kind "conflict" with choice options.
@@ -63,10 +63,11 @@ Produce review items for a studio designer to confirm. Rules:
 - node_id: the Figma frame or layer id the item refers to, when known.
 Always answer by calling the save_review tool once with every item. Do not reply in plain text.`;
 
-export async function claudeItems(scan: FigmaScan, client: string): Promise<ReviewItem[]> {
+/** about: what the studio said about the brand when starting the project (one line, and notes for the first draft) */
+export async function claudeItems(scan: FigmaScan, client: string, about?: { line?: string; brief?: string }): Promise<ReviewItem[]> {
   const anthropic = studioAnthropic();
   const compact = {
-    client, file: scan.fileName, page: scan.pageName,
+    client, ...(about?.line ? { about: about.line } : {}), ...(about?.brief ? { studio_notes: about.brief } : {}), file: scan.fileName, page: scan.pageName,
     chapters: scan.chapters.map((c) => ({ id: c.id, title: c.title, frames: c.frames.map((f) => ({ id: f.id, text: f.texts.map((t) => `[${t.size}px ${t.font}${t.textCase !== 'ORIGINAL' ? ' ' + t.textCase : ''}] ${t.text}`).join(' | ').slice(0, 1800) })) })),
     colours: scan.colours, type: scan.type, assets: scan.assets
   };
@@ -85,9 +86,9 @@ export async function claudeItems(scan: FigmaScan, client: string): Promise<Revi
   return parsed.data.items;
 }
 
-export async function buildReview(scan: FigmaScan, client: string) {
+export async function buildReview(scan: FigmaScan, client: string, about?: { line?: string; brief?: string }) {
   const exact = deterministicItems(scan);
-  const drafted = await claudeItems(scan, client);
+  const drafted = await claudeItems(scan, client, about);
   const order = STANDARD_CHAPTERS.map(([id]) => id as string);
   return [...exact, ...drafted].sort((a, b) => (order.indexOf(a.chapter) + 99) % 99 - (order.indexOf(b.chapter) + 99) % 99);
 }
