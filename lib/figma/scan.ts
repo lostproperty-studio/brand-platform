@@ -48,6 +48,13 @@ export function parseFigmaUrl(url: string): { key: string; nodeId: string | null
   return { key: branch ? branch[1] : m[1], nodeId: m[2] ? m[2].replace('-', ':') : null };
 }
 
+/** "Chapter 1 - The idea", "01 The idea", "1. The idea" → number 1, title "The idea" */
+export function chapterTitle(name: string): { title: string; number?: number } {
+  const m = name.trim().match(/^(?:chapter|ch\.?|section)?\s*(\d+)\s*[-–—.:·|]?\s*(.*)$/i);
+  if (m && m[2].trim()) return { title: m[2].trim(), number: Number(m[1]) };
+  return { title: name.trim().replace(/^(?:chapter|section)\s*[-–—:]?\s*/i, '') || 'Untitled' };
+}
+
 const hex = (c: { r: number; g: number; b: number }) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
 const ASSET_NAME = /(logo|wordmark|symbol|lockup|monogram|icon|pattern|texture|mascot|creature)/i;
 const GENERIC = /^(frame|group|rectangle|vector|image|ellipse|line|union)\s*\d*$/i;
@@ -78,7 +85,16 @@ export async function fetchPage(fileKey: string, pageId: string | null) {
 export async function scanFigmaPage(fileKey: string, pageId: string | null, fetched?: Awaited<ReturnType<typeof fetchPage>>): Promise<FigmaScan> {
   const { meta, page, root } = fetched || await fetchPage(fileKey, pageId);
 
-  const tops = (root.children || []).filter((n) => n.visible !== false && n.absoluteBoundingBox && ['FRAME', 'GROUP', 'COMPONENT', 'INSTANCE', 'SECTION'].includes(n.type));
+  const BOXES = ['FRAME', 'GROUP', 'COMPONENT', 'INSTANCE', 'SECTION'];
+  const isSlide = (n: Node) => n.visible !== false && !!n.absoluteBoundingBox && BOXES.includes(n.type) && n.type !== 'SECTION' && n.absoluteBoundingBox.width >= 800 && n.absoluteBoundingBox.height >= 450;
+  // Layers whose names start with "_" are the studio's working layers (the layout library, notes): not guidelines
+  const candidates = (root.children || []).filter((n) => n.visible !== false && n.absoluteBoundingBox && BOXES.includes(n.type) && !n.name.trim().startsWith('_'));
+  // A chapter can be a container (a section, or an auto-layout column named "Chapter 1 - The idea") holding its pages
+  // (a slide can hold a big picture frame, so a frame only counts as a container when it's named for a chapter or stacks several pages)
+  const containers = candidates.filter((n) => n.type === 'SECTION' || ((n.children || []).some(isSlide) && (/^(chapter|ch\.?|section)\s*\d/i.test(n.name.trim()) || (n.children || []).filter(isSlide).length >= 3)));
+  const containerIds = new Set(containers.map((c) => c.id));
+  const tops = [...candidates.filter((n) => !containerIds.has(n.id)), ...containers.flatMap((c) => (c.children || []).filter((x) => isSlide(x) && !x.name.trim().startsWith('_')))];
+  const parentOf = new Map<string, Node>(); for (const c of containers) for (const x of c.children || []) parentOf.set(x.id, c);
   const colourCount = new Map<string, { hex: string; opacity: number; count: number; examples: string[] }>();
   const typeCount = new Map<string, FigmaScan['type'][number]>();
   const assets: ScanAsset[] = [];
@@ -112,8 +128,13 @@ export async function scanFigmaPage(fileKey: string, pageId: string | null, fetc
 
   const frames: ScanFrame[] = tops.map((f) => { const texts: ScanText[] = []; walk(f, f.id, texts); const b = f.absoluteBoundingBox!; const fills = [...(frameFills.get(f.id) || new Map<string, number>()).entries()].map(([hex, area]) => ({ hex, area: Math.round(area) })).sort((x, y) => y.area - x.area).slice(0, 12); return { id: f.id, name: f.name, x: b.x, y: b.y, w: b.width, h: b.height, texts, fills }; });
 
+  // Chapters held in containers: one chapter each, titled by the container's name, pages top to bottom
+  const contained: ScanChapter[] = containers.map((c) => {
+    const t = chapterTitle(c.name);
+    return { id: c.id, title: t.title, number: t.number, x: c.absoluteBoundingBox!.x, frames: frames.filter((f) => parentOf.get(f.id)?.id === c.id).sort((a, b) => a.y - b.y || a.x - b.x) };
+  }).filter((c) => c.frames.length).sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || a.x - b.x).map(({ id, title, frames: fr }) => ({ id, title, frames: fr }));
   // rows → chapters (frames whose top edge is within 40px of each other share a row)
-  const slides = frames.filter((f) => f.w >= 800 && f.h >= 450).sort((a, b) => a.y - b.y || a.x - b.x);
+  const slides = frames.filter((f) => !parentOf.has(f.id) && f.w >= 800 && f.h >= 450).sort((a, b) => a.y - b.y || a.x - b.x);
   const rows: ScanFrame[][] = [];
   for (const f of slides) { const r = rows.find((row) => Math.abs(row[0].y - f.y) < 40); if (r) r.push(f); else rows.push([f]); }
   const chapters: ScanChapter[] = rows.map((row) => {
@@ -122,6 +143,7 @@ export async function scanFigmaPage(fileKey: string, pageId: string | null, fetc
     const title = divider.texts.slice().sort((a, b) => b.size - a.size).slice(0, 2).map((t) => t.text).join(' ').trim() || 'Untitled';
     return { id: divider.id, title, frames: row };
   });
+  if (contained.length) chapters.unshift(...contained);
 
   return {
     fileName: meta.name, pageName: page.name, pageId: page.id, lastModified: meta.lastModified,
