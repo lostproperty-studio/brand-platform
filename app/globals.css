@@ -6219,3 +6219,17 @@ body.wb-dragging, body.wb-dragging * { cursor: grabbing !important; user-select:
 .gb-g12 .gb-grid > .gi[data-slot="image"] img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (max-width: 760px) { .gb-g12 .gb-grid > .gi[data-slot="image"] { aspect-ratio: var(--ar); } }
 .gb-g12 .gb-grid { align-items: stretch; }
+
+/* Figma's outlines in the editor. Every line sits on the element's own edge (no offsets), so things that share an edge
+   share a line rather than nesting with space between. Selected: a solid line. Hover: a solid line. The frames and
+   grid the selection sits in: a dotted line. Nothing else is boxed. */
+.ve-block :is(.ed, .gi, .gc-card, .fr, .gi-icon, .ve-img, .ve-elimg, .gb-grp, .gb-columns, .gb-grid, .gc-wrap, .gc-track), .ve-multi, .ve-lyhover, .ve-dropon { outline-offset: -1px !important; }
+.ve-block.sel .gi, .ve-block.sel .gc-card { outline: none; }
+.ve-block .gb-grp { outline: none; }
+.ve-block .ed:hover, .ve-block .fr:hover:not(.on), .ve-block .gb-grp:hover, .ve-block[data-sel="section"] :is(.gb-grid, .gb-columns):hover, .ve-block:not([data-sel]) .gb-columns:hover, .ve-lyhover { outline: 1px solid var(--sel) !important; }
+.ve-block :is(.ed:focus, .ed.ed-on, .fr.on, .gi-icon.on, .ve-img.on, .ve-elimg.on), .ve-multi, .ve-block[data-sel="items"] [data-part="items"] > :is(.gb-columns, .gb-grid), .ve-block[data-sel="items"] :is(.gc-wrap, .gc-track) { outline: 1px solid var(--sel) !important; border-radius: 0; }
+.ve-itemsel { inset: 0; outline-offset: -1px; }
+.ve-block :is(.gi, .fr, .gb-grp, .gb-grid, .gb-columns, .gc-card):has(.ed-on, .ed:focus, .fr.on, .gi-icon.on, .ve-img.on, .ve-elimg.on, .ve-multi),
+.ve-block :is(.gb-grid, .gb-columns, .gc-wrap, .gc-track):has(.ve-itemsel),
+.ve-block[data-sel="frame"] [data-part="items"] > :is(.gb-columns, .gb-grid) { outline: 1px dotted var(--sel) !important; outline-offset: -1px !important; }
+.ve-dropon { outline-width: 1px !important; }
