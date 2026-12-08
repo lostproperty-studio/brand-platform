@@ -59,7 +59,7 @@ Produce review items for a studio designer to confirm. When the input has "about
 - Flag contradictions between copy and specimens as kind "conflict" with choice options.
 - List each real logo/asset layer as kind "asset" with a proposed file name: <client>-<asset>-<layout>-<version>.<ext>, lowercase, hyphens.
 - Keep found/proposal to 1–3 sentences each, plain British English, no marketing language. Include a one-line "why" in proposals where useful.
-- Use chapter ids: setup, logo, type, colour, layout, imagery, voice, templates. Templates: one "multi" item listing likely outputs.
+- Use chapter ids: setup, logo, type, colour, layout, imagery, voice, templates. Templates: one kind "question" item with input "multi" listing likely outputs.
 - node_id: the Figma frame or layer id the item refers to, when known.
 Always answer by calling the save_review tool once with every item. Do not reply in plain text.`;
 
@@ -81,9 +81,12 @@ export async function claudeItems(scan: FigmaScan, client: string, about?: { lin
   });
   const call = res.content.find((b) => b.type === 'tool_use');
   if (!call || call.type !== 'tool_use') throw new Error(res.stop_reason === 'max_tokens' ? 'The review was too long to finish in one go. Try again, or split the Figma page.' : 'Claude didn’t return a review. Try the scan again.');
-  const parsed = z.object({ items: z.array(ReviewItem) }).safeParse(call.input);
-  if (!parsed.success) throw new Error('Claude returned an invalid review: ' + parsed.error.message.slice(0, 300));
-  return parsed.data.items;
+  // Item by item, so one malformed item is mended or dropped instead of stopping the whole scan
+  const raw = (call.input as { items?: unknown[] } | null)?.items;
+  if (!Array.isArray(raw)) throw new Error('Claude didn’t return a review. Try the scan again.');
+  const items = raw.map(mendItem).map((it) => ReviewItem.safeParse(it)).filter((r) => r.success).map((r) => r.data!);
+  if (raw.length && !items.length) throw new Error('Claude’s review couldn’t be read. Try the scan again.');
+  return items;
 }
 
 export async function buildReview(scan: FigmaScan, client: string, about?: { line?: string; brief?: string }) {
@@ -91,4 +94,13 @@ export async function buildReview(scan: FigmaScan, client: string, about?: { lin
   const drafted = await claudeItems(scan, client, about);
   const order = STANDARD_CHAPTERS.map(([id]) => id as string);
   return [...exact, ...drafted].sort((a, b) => (order.indexOf(a.chapter) + 99) % 99 - (order.indexOf(b.chapter) + 99) % 99);
+}
+
+/** Claude sometimes puts the answer type in the kind ("multi", "choice"): read those as questions */
+function mendItem(it: unknown): unknown {
+  if (!it || typeof it !== 'object') return it;
+  const o = { ...(it as Record<string, unknown>) };
+  if (typeof o.kind === 'string' && ['multi', 'choice', 'text', 'confirm'].includes(o.kind)) { o.input = o.input || o.kind; o.kind = 'question'; }
+  if (o.node_id === '') o.node_id = null;
+  return o;
 }
