@@ -1,4 +1,5 @@
 'use client';
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, RectangleHorizontal, Columns3, Eye, EyeOff, Frame, GalleryHorizontal, Image as ImageIcon, LayoutGrid, LayoutPanelTop, MoveVertical, Rows3, Shapes, Type } from 'lucide-react';
 import { itemEls, type BlockItem, type ItemEl } from '@/lib/figma/blocks';
@@ -186,7 +187,8 @@ export function LayerMenu({ x, y, entries: all, onClose }: { x: number; y: numbe
     return () => { window.removeEventListener('mousedown', close, true); window.removeEventListener('keydown', close, true); window.removeEventListener('scroll', close, true); window.removeEventListener('blur', close); };
   }, [onClose]);
   const entries = all.filter((e, k, l) => e || (k > 0 && l[k - 1] && k < l.length - 1));
-  return <div className="ly-menu" role="menu" style={{ left: Math.min(x, window.innerWidth - 240), top: Math.max(8, Math.min(y, window.innerHeight - entries.length * 30 - 16)) }} onContextMenu={(e) => e.preventDefault()}>
+  // On the page itself, so it sits above everything: panels, slides and toolbars
+  return createPortal(<div className="ly-menu" role="menu" style={{ left: Math.min(x, window.innerWidth - 240), top: Math.max(8, Math.min(y, window.innerHeight - entries.length * 30 - 16)) }} onContextMenu={(e) => e.preventDefault()}>
     {entries.map((e, k) => (e ? <button key={k} type="button" role="menuitem" disabled={e.off} onClick={() => { onClose(); e.run(); }}><span>{e.label}</span>{e.keys ? <kbd>{e.keys}</kbd> : null}</button> : <hr key={k} />))}
-  </div>;
+  </div>, document.body);
 }

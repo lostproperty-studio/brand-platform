@@ -4,6 +4,7 @@ import { adminClient } from '@/lib/supabase/server';
 import { exportNodes, fetchPage, scanFigmaPage, type ScanFrame } from '@/lib/figma/scan';
 import { frameToLayout } from '@/lib/figma/faithful';
 import { readFonts } from '@/lib/projects/fonts';
+import { projectStages } from '@/lib/features';
 import { blockText, frameToBlock, furnitureText, furnitureVisuals, type Block, type BlockMedia, type FNode, type Visual } from '@/lib/figma/blocks';
 import { resolvedText } from '@/lib/kit/fromProject';
 import { readSources, resolvePage } from '@/lib/figma/sources';
@@ -148,12 +149,15 @@ export async function buildGuide(projectId: string, mode: BuildMode = 'update', 
   // Each page is rebuilt as it looks in Figma: its pieces in place, its text styles exact, pictures kept whole. A
   // chapter's opening slide, a cover (a picture filling the page) and colour pages with swatches are read as before.
   const { fonts } = await readFonts(projectId).catch(() => ({ fonts: [] as { role: string; name: string }[] }));
+  // Labs: pages placed on the 12-column grid, for projects where the stage isn't off
+  const stg = await projectStages(projectId).catch(() => null);
+  const grid12 = !!stg && stg.grid12 !== 'off';
   const norm = (s: string) => s.toLowerCase().replace(/\b(trial|test|demo|eval|variable|vf)\b/g, '').replace(/[^a-z0-9]/g, '');
   const fontRole = (family: string) => fonts.find((f) => f.name && (norm(f.name) === norm(family) || (norm(f.name).length > 3 && norm(family).startsWith(norm(f.name)))))?.role;
   const readPage = (n: FNode, i: number, colour: boolean) => {
     if (i === 0) return frameToBlock(n, { cover: true, colour, furniture, furnitureVis });
     if (colour) { const old = frameToBlock(n, { colour, furniture, furnitureVis }); if (old?.block.kind === 'swatches') return old; }
-    return frameToLayout(n, { furniture, fontRole }) || frameToBlock(n, { colour, furniture, furnitureVis });
+    return frameToLayout(n, { furniture, fontRole, grid12 }) || frameToBlock(n, { colour, furniture, furnitureVis });
   };
   const perChapter = scan.chapters.map((c) => c.frames.map((f, i) => { const n = nodeById.get(f.id); const r = n ? readPage(n, i, keyFor(clean(c.title)) === 'colour') : null; return r ? { frame: f, ...r } : null; }).filter(Boolean) as { frame: ScanFrame; block: Omit<Block, 'original'>; visuals: Visual[] }[]);
   const all = perChapter.flat();

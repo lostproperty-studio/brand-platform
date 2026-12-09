@@ -5,10 +5,12 @@ import type { Block, BlockItem, BlockMedia, ItemEl, SectionLayout, TextStyle } f
 // only a starting arrangement: applying one moves the section's words and pictures into its places, and after that
 // anything can be moved. Sections not on the grid (every section made before it) are left exactly as they are.
 
-/** The grid's margin and gutter, in pixels of the layout library's 1440 frame (they scale with the section) */
+/** The grid's margin (the page's space either side of its fixed width) and the gutter between columns and rows, in px.
+ *  The 12 columns stretch to the page's fixed width; a row is as tall as a column is wide. */
 export type GridSpec = { margin: number; gutter: number };
-/** The layout library's web grid: 96px margins, 10px gutters, 12 columns */
-export const GRID_DEFAULT: GridSpec = { margin: 96, gutter: 10 };
+export const GRID_DEFAULT: GridSpec = { margin: 48, gutter: 10 };
+/** The layout library's web grid in Figma: a 1440 frame, 96px margins, 10px gutters, 12 columns */
+export const FIGMA_GRID = { frame: 1440, margin: 96, gutter: 10 };
 export const GRID_COLS = 12;
 
 export type SlotRole = 'head' | 'text' | 'image' | 'card' | 'caption';
@@ -137,3 +139,32 @@ export function placeOnGrid(b: Block, layout: SectionLayout): Partial<Block> {
 
 /** A new section on the grid, in a layout */
 export const newGridSection = (layout: SectionLayout): Partial<Block> => placeOnGrid({ id: '', kind: 'grid', g12: true, items: [] }, layout);
+
+/** The grid's cells on screen, from its box, its gutter and the heights its rows have now (rows past the last are
+ *  square). Finds the cell under a point, and a cell's edges. */
+export function gridCells(box: { left: number; top: number; width: number }, gap: number, rows: number[]) {
+  const colW = (box.width - (GRID_COLS - 1) * gap) / GRID_COLS;
+  const rowH = (r: number) => rows[r] ?? colW;
+  const rowTop = (r: number) => { let y = box.top; for (let k = 0; k < r; k++) y += rowH(k) + gap; return y; };
+  const colAt = (x: number) => Math.max(0, Math.min(GRID_COLS - 1, Math.floor((x - box.left + gap / 2) / (colW + gap))));
+  const rowAt = (y: number) => { let r = 0; while (r < 200 && y > rowTop(r + 1) - gap / 2) r++; return r; };
+  const colLeft = (c: number) => box.left + c * (colW + gap);
+  return { colW, colAt, rowAt, colLeft, rowTop, rowH };
+}
+
+/** The place two corners span, in cells (1-based column and row) */
+export function spanOf(a: { c: number; r: number }, b: { c: number; r: number }) {
+  return { col: Math.min(a.c, b.c) + 1, w: Math.abs(a.c - b.c) + 1, row: Math.min(a.r, b.r) + 1, h: Math.abs(a.r - b.r) + 1 };
+}
+
+/** The size a click (without dragging) gives what's added */
+export const CLICK_SIZE: Record<string, { w: number; h: number }> = { box: { w: 3, h: 2 }, image: { w: 4, h: 3 }, text: { w: 4, h: 1 }, headline: { w: 6, h: 1 }, label: { w: 3, h: 1 }, button: { w: 2, h: 1 } };
+
+/** A new thing drawn on the grid */
+export function drawnItem(what: string, at: { col: number; w: number; row: number; h: number }): BlockItem {
+  const id = iid();
+  if (what === 'image') return { id, ...at, slot: 'image', els: [{ id: 'img', kind: 'image', look: { ratio: 'auto', sh: 'fill', fit: 'fill' } }] };
+  if (what === 'box') return { id, ...at, slot: 'card', look: { fill: { type: 'colour', colour: '#EEEEEE' } }, els: [] };
+  const kind = what === 'headline' ? 'heading' : what === 'label' ? 'label' : what === 'button' ? 'button' : 'text';
+  return { id, ...at, slot: 'text', els: [kind === 'button' ? { id: 'e1', kind, text: 'Find out more', variant: 'primary' } : { id: 'e1', kind, text: kind === 'heading' ? 'Headline' : kind === 'label' ? 'Label' : 'Write something…' }] };
+}

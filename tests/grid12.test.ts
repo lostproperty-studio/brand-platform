@@ -32,3 +32,12 @@ test('re-applying a layout on the grid keeps ids and styles', () => {
   assert.ok(again.items!.some((it) => it.id === card.id && it.w === 6));
   assert.deepEqual(again.styles![card.id + '.label'], { size: 20 });
 });
+
+test('drawing on the grid snaps to the cells under the pointer', async () => {
+  const { gridCells, spanOf } = await import('../lib/grid12.ts');
+  // 12 columns of 75px with 10px gutters; the first row grew to 120px, the rest are square
+  const g = gridCells({ left: 0, top: 0, width: 12 * 75 + 11 * 10 }, 10, [120]);
+  assert.equal(g.colAt(5), 0); assert.equal(g.colAt(90), 1); assert.equal(g.colAt(9999), 11);
+  assert.equal(g.rowAt(100), 0); assert.equal(g.rowAt(140), 1); assert.equal(g.rowAt(140 + 85), 2);
+  assert.deepEqual(spanOf({ c: g.colAt(90), r: g.rowAt(140) }, { c: g.colAt(400), r: g.rowAt(10) }), { col: 2, w: 4, row: 1, h: 2 });
+});
