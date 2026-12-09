@@ -35,7 +35,7 @@ export default async function PortalLayout({ children, params }: { children: Rea
   const apps = v2 ? APPS.filter((x) => on[x.key]).map((x) => ({ key: x.key, name: x.name, teaser: previews?.[x.key].teaser, ready: st[x.key] === 'on' && (x.ready || (x.key === 'photographer' && canSee(stages.photographer, preview))) })) : [];
   const css = fontCss + `\n.pt { ${display ? `--pt-display: var(--font-${display.role});` : ''} ${body ? `--pt-body: var(--font-${body.role});` : ''} }`;
   return (
-    <div className="pt">
+    <div className={'pt' + (canSee(stages.lpType, preview) ? ' lp-type' : '')}>
       <style>{css}</style>
       <PortalNav showcaseName={snap?.showcase?.nav} slug={slug} client={project.client} logoUrl={sidebar.full} miniUrl={sidebar.mini} chapters={chapters} showSettings={access.canManage} showShowcase={on.showcase && (preview || hasShowcase(snap?.showcase))} showWriter={!v2 && (preview || (!!snap?.voice && voiceReady(snap.voice) && !!snap.voice.writer))} features={v2 ? [] : features} apps={apps} rail={v2} />
       <div className="pt-main">

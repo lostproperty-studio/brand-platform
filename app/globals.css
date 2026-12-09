@@ -6276,3 +6276,8 @@ body.ve-tool .gb-g12 .gb-grid { min-height: calc(var(--row) * 3 + var(--gap) * 2
 /* Fill and stroke sit under the frame's Style presets, as one section */
 .dp-sec.fp-sub { border-top: 0; padding-top: 2px; }
 .dp-sec.fp-sub > .dp-h { font-size: 12px; }
+
+/* Labs ('lpType'): the portal's text in the platform's own typeface; the brand's typefaces stay on headlines (which set
+   --pt-display themselves) and in live examples (which use --font-<role> directly) */
+.pt.lp-type, .lp-type .pt { font-family: var(--font); }
+.lp-type :is(.gi-btn, .gi .gi-btn) { font-family: var(--font); }
