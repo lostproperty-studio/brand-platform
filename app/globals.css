@@ -6255,3 +6255,10 @@ body.ve-tool .gb-g12 .gb-grid { min-height: calc(var(--row) * 3 + var(--gap) * 2
 @media (min-width: 1181px) {
   .pj-main .dp { top: calc(var(--pj-bar, 60px) + 8px); max-height: calc(100vh - var(--pj-bar, 60px) - 16px); }
 }
+
+/* Guideline editor: the chapter list and the layers sit in rounded panels, like the design panel on the right */
+@media (min-width: 901px) {
+  .ve-side > .ve-chs, .ve-side > .ly { background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); padding: 8px 6px; box-sizing: border-box; }
+  .ve-side > .ly { border-top: 0; padding-top: 10px; }
+  .ve-side > .ve-chs > .ve-label { margin-top: 4px; padding: 0 6px; }
+}
