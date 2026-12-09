@@ -75,7 +75,8 @@ function Editable({ value, onSave, tag, className, placeholder, multiline, style
       else document.execCommand('insertText', false, t);
     },
     onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === 'Escape') { (e.target as HTMLElement).innerHTML = toHtml(value, !!multiline); (e.target as HTMLElement).blur(); }
+      // Esc stops editing and keeps the words, as in Figma (blurring saves them)
+      if (e.key === 'Escape') (e.target as HTMLElement).blur();
       if (e.key === 'Enter' && !multiline && !e.shiftKey) { e.preventDefault(); (e.target as HTMLElement).blur(); }
     }
   });

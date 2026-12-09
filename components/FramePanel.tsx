@@ -48,7 +48,9 @@ function ratioFrom(w: number, h: number) {
 }
 const ratioNum = (r?: string) => { const [a, b] = (r || '').split(':').map(Number); return a && b ? a / b : undefined; };
 
-export function FramePanel({ look = {}, set, palette, upload, layout, sizing = true, hasContent, pageColours = [], onMake, measure }: {
+export function FramePanel({ look = {}, set, palette, upload, layout, sizing = true, hFill, hasContent, pageColours = [], onMake, measure }: {
+  /** The height fills by default (a frame in a grid fills its cell); otherwise it hugs its content */
+  hFill?: boolean;
   look?: FrameLook; set: (l: FrameLook, key?: string) => void; palette: { name: string; hex: string }[]; upload: () => void; pageColours?: string[]; onMake?: () => void;
   /** For a frame that holds content: its alignment and gap (the gap and padding follow the guide's rules unless set) */
   layout?: { align?: BoxAlign; setAlign: (a: BoxAlign | undefined) => void; gap?: number; gapRule: number; setGap: (n?: number) => void; padRule: number; alignGrid: React.ReactNode };
@@ -89,7 +91,7 @@ export function FramePanel({ look = {}, set, palette, upload, layout, sizing = t
           <button type="button" className={'tx-ic fp-wrap' + (look.flow === 'wrap' && auto ? ' on' : '')} disabled={!auto || (flowNow !== 'row')} onClick={() => p({ flow: look.flow === 'wrap' ? 'row' : 'wrap' })} aria-pressed={look.flow === 'wrap'} aria-label="Wrap onto new rows" data-tip="Wrap"><WrapText {...I} /></button></div></> : null}
       {sizing ? <><div className="tx-lab">{auto || !layout ? 'Resizing' : 'Dimensions'}</div>
         <div className="fp-wh"><SizeField axis="W" value={look.sw} fallback="fill" set={(v) => p({ sw: v, swPct: undefined }, 'sw')} shown={size?.w} />
-          <SizeField axis="H" value={locked ? undefined : look.sh} fallback="hug" follows={locked} shown={locked ? (typeof look.sw === 'number' && r ? look.sw / r : size?.h) : size?.h}
+          <SizeField axis="H" value={locked ? undefined : look.sh} fallback={hFill ? 'fill' : 'hug'} follows={locked} shown={locked ? (typeof look.sw === 'number' && r ? look.sw / r : size?.h) : size?.h}
             set={(v) => {
               if (!locked) return p({ sh: v }, 'sh');
               // Locked: a new height keeps the shape, so the width moves with it
