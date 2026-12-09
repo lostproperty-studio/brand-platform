@@ -187,12 +187,13 @@ function textStyle(n: RN, opts: FaithfulOpts, w?: number): TextStyle {
 type Part = { el: ItemEl; style?: TextStyle; gap: number; size?: number; visual?: Visual };
 
 /** The elements of a text stack or card, in order, with the space before each */
-function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0, out: Part[] = [], parent?: string, depth = 0): Part[] {
+function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0, out: Part[] = [], parent?: string, depth = 0, hug = false): Part[] {
   const push = (p: Part) => out.push(parent ? { ...p, el: { ...p.el, parent } } : p);
   if (n.type === 'TEXT') {
     if (!isText(n) || opts.furniture?.has(words(n))) return out;
     const b = boxOf(n)!;
-    push({ el: { id: 'e' + uid(n.id), kind: 'text', text: words(n) }, style: textStyle(n, opts, b.w), gap: gap0, size: n.style?.fontSize });
+    // In a frame that hugs its content, text hugs its words too, rather than keeping Figma's width
+    push({ el: { id: 'e' + uid(n.id), kind: 'text', text: words(n) }, style: textStyle(n, opts, hug ? undefined : b.w), gap: gap0, size: n.style?.fontSize });
     return out;
   }
   const ks = kids(n).filter((k) => hasContent(k) && !(k.type === 'RECTANGLE' && !hasImage(k)) && k.type !== 'LINE');
@@ -200,7 +201,7 @@ function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0,
   if (n.layoutMode === 'HORIZONTAL' && ks.length > 1 && ks.every((k) => k.type === 'TEXT')) {
     const first = [...ks].filter(isText).sort((a, b) => words(b).length - words(a).length)[0]; if (!first) return out;
     const b = boxOf(n)!;
-    push({ el: { id: 'e' + uid(n.id), kind: 'text', text: ks.map(words).filter(Boolean).join(' ') }, style: textStyle(first, opts, b.w), gap: gap0, size: first.style?.fontSize });
+    push({ el: { id: 'e' + uid(n.id), kind: 'text', text: ks.map(words).filter(Boolean).join(' ') }, style: textStyle(first, opts, hug ? undefined : b.w), gap: gap0, size: first.style?.fontSize });
     return out;
   }
   const auto = autoOf(n);
@@ -213,8 +214,8 @@ function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0,
     const kind = k.type === 'TEXT' ? 'text' : classify(k, page);
     // A frame with its own look (a chip, a panel), or a row of mixed things, stays a frame, with what's in it inside
     const row = k.layoutMode === 'HORIZONTAL' && kids(k).filter(hasContent).length > 1 && !kids(k).filter(hasContent).every((x) => x.type === 'TEXT');
-    if ((kind === 'card' || row) && depth < 8) { const fid = 'e' + uid(k.id); push({ el: nestedFrame(k, b, fid), gap: g }); partsOf(k, page, opts, itemId, 0, out, fid, depth + 1); return; }
-    if (kind === 'text' || kind === 'stack' || kind === 'wrapper' || kind === 'card') { partsOf(k, page, opts, itemId, g, out, parent, depth + 1); return; }
+    if ((kind === 'card' || row) && depth < 8) { const fid = 'e' + uid(k.id); const fe = nestedFrame(k, b, fid); push({ el: fe, gap: g }); partsOf(k, page, opts, itemId, 0, out, fid, depth + 1, fe.look?.sw === 'hug'); return; }
+    if (kind === 'text' || kind === 'stack' || kind === 'wrapper' || kind === 'card') { partsOf(k, page, opts, itemId, g, out, parent, depth + 1, hug); return; }
     if (kind === 'image' || kind === 'graphic') {
       const id = 'e' + uid(k.id);
       const graphic = kind === 'graphic';

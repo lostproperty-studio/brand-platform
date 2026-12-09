@@ -98,7 +98,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     if (e.kind === 'spacer') return <div key={e.id} data-el={e.id} data-spacer="" className={'gi-el gi-spacer' + (edit ? ' ed-spacer' : '')} style={{ height: b.dw ? px(e.size ?? 32) : e.size ?? 32 }}>{edit?.grip ? edit.grip(i, e.id) : null}{edit ? <span>Spacer · {e.size ?? 32}px</span> : null}</div>;
     if (e.kind === 'icon') { const key = `${it.id}.${e.id}`; const sz = e.size ?? 32; return <div key={e.id} data-el={e.id} className={cls + ' gi-icon-el'}>{edit?.grip ? edit.grip(i, e.id) : null}<span className={'gi-icon' + (edit?.isSel?.(key) ? ' on' : '')} style={{ width: sz, height: sz, color: e.colour }} role="img" aria-label={e.icon?.name || 'Icon'} onMouseDown={edit?.selectEl ? (ev) => { ev.stopPropagation(); edit.selectEl!(i, key); } : undefined} dangerouslySetInnerHTML={{ __html: e.icon?.svg || '' }} /></div>; }
     if (e.kind === 'frame' || (e.kind === 'image' && e.look)) { const key = `${it.id}.${e.id}`; const inner = e.kind === 'frame' ? kidsOf(all, e.id) : []; return <div key={e.id} data-el={e.id} className={cls + ' gi-frame-el' + (inner.length ? ' holds' : '') + (e.look?.sh === 'fill' && !(e.look.ratio && e.look.ratio !== 'auto') ? ' grow' : ' locked') + (e.look?.swPct ? ' pct' : e.look?.sw === 'hug' || typeof e.look?.sw === 'number' ? ' hug' : '')}>{edit?.grip ? edit.grip(i, e.id) : null}<Frame look={e.look} media={e.kind === 'image' ? e.media : undefined} urls={urls} on={edit?.isSel?.(key)} onPick={edit?.selectEl ? () => edit.selectEl!(i, key) : undefined} empty={!!edit && !inner.length} onSize={edit?.sizeEl ? (side, ev) => edit.sizeEl!(i, e.id, side, ev) : undefined}
-      kids={inner.length ? list(i, it, all, inner, card, false) : undefined} gap={e.look?.gap !== undefined ? px(e.look.gap) : undefined} gapY={e.look?.gapY !== undefined ? px(e.look.gapY) : undefined} /></div>; }
+      kids={inner.length ? list(i, it, all, inner, card, false) : undefined} gap={e.look?.gap !== undefined ? px(e.look.gap) : undefined} gapY={e.look?.gapY !== undefined ? px(e.look.gapY) : undefined} sz={b.g12 && b.dw ? px : undefined} /></div>; }
     if (e.kind === 'button') { const key = `${it.id}.${e.id}`; const b2 = drawButton(e, edit?.itemElText ? edit.itemElText(i, e, { tag: 'p', className: 'gi-btn-t', placeholder: 'Button', multiline: false, key }) : undefined, edit?.isSel?.(key)); return b2 ? <div key={e.id} data-el={e.id} className={cls + ' gi-btn-el'}>{edit?.grip ? edit.grip(i, e.id) : null}{b2}</div> : null; }
     if (e.kind === 'image') { const mm = e.media && urls[e.media.path] ? e.media : undefined; const img = mm ? <img src={urls[mm.path]} alt="" loading="lazy" /> : null; return <div key={e.id} data-el={e.id} className={cls + ' gi-media'}>{edit?.grip ? edit.grip(i, e.id) : null}{edit?.itemElImage ? edit.itemElImage(i, e, img) : img}</div>; }
     const key = `${it.id}.${e.id}`; const tp = st(key); const el: El = { tag: e.kind === 'text' ? 'div' : 'p', className: (card ? CARD_CLS[e.kind] : CLS[e.kind]) + (tp.className ? ' ' + tp.className : ''), placeholder: e.kind === 'label' ? 'Label' : e.kind === 'heading' ? 'Headline' : 'Text', multiline: e.kind === 'text', style: tp.style, key };
@@ -160,7 +160,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   };
   // Sections rebuilt exactly from Figma keep Figma's pixels, scaled with the section's width
   const px = (v: number) => (b.dw ? `calc(${v} * 100cqw / ${b.dw})` : `${v}px`);
-  const gapVar = (it: BlockItem): React.CSSProperties => { const g = it.gap ?? b.boxGap; return { ...(g !== undefined ? { ['--egap' as string]: px(g) } : {}), ...(it.pad !== undefined ? { padding: px(it.pad) } : {}), ...lookVars(it.look), ...(it.look?.ratio && it.look.ratio !== 'auto' && (b.kind !== 'grid' || b.dw) ? { aspectRatio: it.look.ratio.replace(':', ' / '), ...(b.kind === 'columns' ? { alignSelf: 'flex-start', height: 'auto' } : {}) } : {}) }; };
+  const gapVar = (it: BlockItem): React.CSSProperties => { const g = it.gap ?? b.boxGap; return { ...(g !== undefined ? { ['--egap' as string]: px(g) } : {}), ...(it.pad !== undefined ? { padding: px(it.pad) } : {}), ...lookVars(it.look, b.g12 && b.dw ? px : undefined), ...(it.look?.ratio && it.look.ratio !== 'auto' && (b.kind !== 'grid' || b.dw) ? { aspectRatio: it.look.ratio.replace(':', ' / '), ...(b.kind === 'columns' ? { alignSelf: 'flex-start', height: 'auto' } : {}) } : {}) }; };
   // Per-text styling from the editor: size, weight, colour
   const st = (key: string) => scaledTextProps(b.styles?.[key], b.dw);
   const txt = (field: TextField, value: string | undefined, tag: El['tag'], className0: string, placeholder: string, multiline = false) => {
@@ -311,7 +311,11 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
 /** Whether a frame lays its contents out side by side (auto layout, horizontal or wrapping) */
 const rowFlow = (l?: FrameLook) => !!l && isAuto(l) && (l.flow === 'row' || l.flow === 'wrap');
 /** A frame's fill colour, stroke and corner radius as CSS */
-export function lookVars(l?: FrameLook): React.CSSProperties {
+/** A frame's look as CSS. sz turns a Figma pixel size into CSS: in a section rebuilt from Figma, the space inside frames
+ *  (padding, corners, gaps) scales with the section's width, as its text does (12-column grid sections only, so pages
+ *  already delivered keep their exact look) */
+export function lookVars(l?: FrameLook, sz: (v: number) => string | number = (v) => v): React.CSSProperties {
+  const pxs = (v: number) => { const x = sz(v); return typeof x === 'number' ? `${x}px` : x; };
   if (!l) return {};
   const rgba = (hex: string, a?: number) => { if (a === undefined || a >= 100 || !/^#[0-9a-f]{6}$/i.test(hex)) return hex; const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a / 100})`; };
   const st = l.stroke && l.stroke.width ? l.stroke : undefined, sc = st ? rgba(st.colour, l.strokeAlpha) : '';
@@ -319,15 +323,15 @@ export function lookVars(l?: FrameLook): React.CSSProperties {
   return {
     ...(l.fill?.type === 'colour' ? { background: rgba(l.fill.colour, l.fillAlpha), color: lum(l.fill.colour) < 0.5 && (l.fillAlpha ?? 100) > 40 ? '#fff' : undefined } : {}),
     ...(l.fill?.type === 'gradient' ? { background: `linear-gradient(${l.fill.angle}deg, ${l.fill.stops.map((x) => `${rgba(x.colour, l.fillAlpha)} ${x.pos}%`).join(', ')})` } : {}),
-    ...(l.radius ? { borderRadius: l.radius } : {}),
+    ...(l.radius ? { borderRadius: sz(l.radius) } : {}),
     ...(st && pos === 'inside' ? { ['--fr-sw' as string]: `${st.width}px`, ['--fr-sc' as string]: sc } : {}),
     ...(st && pos !== 'inside' ? { outline: `${st.width}px solid ${sc}`, outlineOffset: pos === 'center' ? -st.width / 2 : 0 } : {}),
     ...(l.opacity !== undefined && l.opacity < 100 ? { opacity: l.opacity / 100 } : {}),
-    ...(l.padX !== undefined || l.padY !== undefined ? { padding: `${l.padY ?? l.pad ?? 0}px ${l.padX ?? l.pad ?? 0}px` } : {}),
+    ...(l.padX !== undefined || l.padY !== undefined ? { padding: `${pxs(l.padY ?? l.pad ?? 0)} ${pxs(l.padX ?? l.pad ?? 0)}` } : {}),
     ...(l.clip === true ? { overflow: 'hidden' } : l.clip === false ? { overflow: 'visible' } : {}),
     ...(rowFlow(l) ? { flexDirection: 'row', flexWrap: l.flow === 'wrap' ? 'wrap' : 'nowrap' } : {}),
     ...(isAuto(l) && l.flow === 'grid' ? { display: 'grid', gridTemplateColumns: `repeat(${l.gridCols || 2}, minmax(0, 1fr))`, alignItems: 'start' } : {}),
-    ...(isAuto(l) && (l.flow === 'wrap' || l.flow === 'grid') && l.gapY !== undefined ? { rowGap: l.gapY } : {}),
+    ...(isAuto(l) && (l.flow === 'wrap' || l.flow === 'grid') && l.gapY !== undefined ? { rowGap: sz(l.gapY) } : {}),
     ...(fillMedia(l) ? { isolation: 'isolate' } : {})
   };
 }
@@ -348,14 +352,14 @@ export function FrameMedia({ look, media: m0, urls, className = 'fr-m' }: { look
 }
 
 /** A frame inside a frame: filled with a colour, an image or a video, with its own stroke, radius, padding and shape */
-function Frame({ look, media, urls, on, onPick, empty, onSize, kids, gap, gapY }: { look?: FrameLook; media?: BlockMedia; urls: Record<string, string>; on?: boolean; onPick?: () => void; empty?: boolean; onSize?: (side: 'n' | 's' | 'e' | 'w', e: React.PointerEvent) => void;
-  /** What's in the frame, laid out by its auto layout (or stacked, without one) */ kids?: React.ReactNode; gap?: string; gapY?: string }) {
+function Frame({ look, media, urls, on, onPick, empty, onSize, kids, gap, gapY, sz }: { look?: FrameLook; media?: BlockMedia; urls: Record<string, string>; on?: boolean; onPick?: () => void; empty?: boolean; onSize?: (side: 'n' | 's' | 'e' | 'w', e: React.PointerEvent) => void;
+  /** What's in the frame, laid out by its auto layout (or stacked, without one) */ kids?: React.ReactNode; gap?: string; gapY?: string; /** Figma pixels to CSS, for sections rebuilt from Figma */ sz?: (v: number) => string }) {
   const m = fillMedia(look) || media;
   // Locked proportions win: the frame keeps its shape at every width, whatever its height setting says
   const ratio = look?.ratio && look.ratio !== 'auto' ? look.ratio.replace(':', ' / ') : undefined;
   const sw = look?.sw, sh = ratio ? undefined : look?.sh;
   const fixed = !!ratio || sh === 'fill' || typeof sh === 'number';
-  const style: React.CSSProperties = { ...lookVars(look), ...(ratio ? { aspectRatio: ratio } : {}), ...(look?.pad && look.padX === undefined && look.padY === undefined ? { padding: look.pad } : {}),
+  const style: React.CSSProperties = { ...lookVars(look, sz), ...(ratio ? { aspectRatio: ratio } : {}), ...(look?.pad && look.padX === undefined && look.padY === undefined ? { padding: sz ? sz(look.pad) : look.pad } : {}),
     ...(look?.swPct ? { width: `${look.swPct}%`, maxWidth: '100%' } : typeof sw === 'number' ? { width: sw, maxWidth: '100%' } : sw === 'hug' ? { width: 'fit-content', maxWidth: '100%' } : {}), ...(typeof sh === 'number' ? { height: sh } : sh === 'fill' ? { flex: '1 1 auto', minHeight: 80 } : {}) };
   const has = !!look?.fill || !!m;
   const a = look?.align, auto = isAuto(look, a);
