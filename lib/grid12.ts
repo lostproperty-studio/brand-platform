@@ -142,12 +142,12 @@ export const newGridSection = (layout: SectionLayout): Partial<Block> => placeOn
 
 /** The grid's cells on screen, from its box, its gutter and the heights its rows have now (rows past the last are
  *  square). Finds the cell under a point, and a cell's edges. */
-export function gridCells(box: { left: number; top: number; width: number }, gap: number, rows: number[]) {
-  const colW = (box.width - (GRID_COLS - 1) * gap) / GRID_COLS;
+export function gridCells(box: { left: number; top: number; width: number }, gap: number, rows: number[], cols = GRID_COLS, rowGap = gap) {
+  const colW = (box.width - (cols - 1) * gap) / cols;
   const rowH = (r: number) => rows[r] ?? colW;
-  const rowTop = (r: number) => { let y = box.top; for (let k = 0; k < r; k++) y += rowH(k) + gap; return y; };
-  const colAt = (x: number) => Math.max(0, Math.min(GRID_COLS - 1, Math.floor((x - box.left + gap / 2) / (colW + gap))));
-  const rowAt = (y: number) => { let r = 0; while (r < 200 && y > rowTop(r + 1) - gap / 2) r++; return r; };
+  const rowTop = (r: number) => { let y = box.top; for (let k = 0; k < r; k++) y += rowH(k) + rowGap; return y; };
+  const colAt = (x: number) => Math.max(0, Math.min(cols - 1, Math.floor((x - box.left + gap / 2) / (colW + gap))));
+  const rowAt = (y: number) => { let r = 0; while (r < 200 && y > rowTop(r + 1) - rowGap / 2) r++; return r; };
   const colLeft = (c: number) => box.left + c * (colW + gap);
   return { colW, colAt, rowAt, colLeft, rowTop, rowH };
 }
