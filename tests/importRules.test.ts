@@ -51,3 +51,19 @@ test('display type set line by line and staggered comes in as one picture, as Fi
   assert.ok(!els(out).some((e) => /Blissful/.test(e.text || '')));
   assert.ok(out.visuals.some((v) => v.nodeId === lockup.id));
 });
+
+test('a construction drawing (guide lines crossing over a logo) comes in whole, as one picture', () => {
+  const line = (x: number, y: number, w: number, h: number) => ({ id: `l:${++n}`, name: 'Line', type: 'LINE', strokes: [{ type: 'SOLID', color: { r: 0.8, g: 0.9, b: 0.85 } }], strokeWeight: 1, ...box(x, y, w, h) });
+  const d = frame([line(300, 300, 800, 0), line(300, 450, 800, 0), line(400, 250, 0, 500), pic(500, 300, 300, 100), text('BY APPOINTMENT', 550, 600, 200, 20)], 250, 250, 900, 500, { fills: [{ type: 'SOLID', color: { r: 0.95, g: 0.96, b: 0.95, a: 1 } }] });
+  const out = frameToLayout(slide([d]), { grid12: true })!;
+  assert.ok(out.visuals.some((v) => v.nodeId === d.id));
+  assert.ok(!els(out).some((e) => /APPOINTMENT/.test(e.text || '')));
+});
+
+test('a line of words just under a logo, less than a grid row apart, stays under it rather than on top of it', () => {
+  const logo = { id: `v:${++n}`, name: 'Logo', type: 'VECTOR', fills: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } }], ...box(800, 700, 278, 55) };
+  const b = frameToLayout(slide([text('Crafting atmosphere since 1875', 790, 787, 300, 26), logo]), { grid12: true })!.block;
+  const words = b.items!.find((it) => it.els!.some((e) => /Crafting/.test(e.text || '')))!;
+  const mark = b.items!.find((it) => it.els!.some((e) => e.look?.fill?.media?.nodeId === logo.id))!;
+  assert.ok(words.row! >= mark.row! + mark.h!);
+});

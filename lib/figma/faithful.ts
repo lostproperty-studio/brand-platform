@@ -63,8 +63,17 @@ function leaves(n: RN, within: Box, out: { n: RN; b: Box; kind: 'text' | 'image'
 }
 
 /** What a top-level piece of the page is */
+/** A construction drawing (clear space, proportions): guide lines crossing over what they measure, shown as drawn */
+function diagram(n: RN): boolean {
+  if (autoOf(n) || !['FRAME', 'GROUP'].includes(n.type)) return false;
+  const ls = kids(n).filter((k) => k.type === 'LINE' || (k.type === 'VECTOR' && ((boxOf(k)?.h ?? 9) < 1 || (boxOf(k)?.w ?? 9) < 1)));
+  const tall = ls.filter((k) => { const b = boxOf(k); return b && b.h > b.w; }).length;
+  return ls.length >= 3 && tall >= 1 && tall < ls.length;
+}
+
 function classify(n: RN, page: Box): Kind {
   if (n.type === 'TEXT') return isText(n) ? 'text' : 'empty';
+  if (diagram(n)) return 'image';
   const b0 = boxOf(n); if (!b0) return 'empty';
   const b = clip(b0, page); if (!b) return 'empty';
   const own = hasImage(n);
@@ -454,6 +463,13 @@ export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: O
   const cols = fitColumns(ps, left, A);
   const rows = fitRows(ps);
   const g12 = opts.grid12 ? onTwelve(ps, left, A) : null;
+  // Two pieces that land in the same cells (a logo with a line under it, closer than a row apart): the lower one
+  // moves down past the other, so neither covers the other
+  if (g12) {
+    const order = ps.map((p, i) => i).sort((a, c) => ps[a].b.y - ps[c].b.y || ps[a].b.x - ps[c].b.x);
+    const hit = (a: typeof g12[number], c: typeof g12[number]) => a.col < c.col + c.w && c.col < a.col + a.w && a.row < c.row + c.h && c.row < a.row + a.h;
+    order.forEach((i, k) => { for (const j of order.slice(0, k)) if (hit(g12[i], g12[j])) g12[i].row = g12[j].row + g12[j].h; });
+  }
 
   const visuals: Visual[] = [];
   const styles: Record<string, TextStyle> = {};
