@@ -313,7 +313,16 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     if (!ed || document.activeElement === ed) return false;
     e.preventDefault();
     const a0 = document.activeElement as HTMLElement | null; if (a0?.isContentEditable) a0.blur();
-    if (e.detail < 2) { const at = selAt(ed); if (at) { setMulti([]); setSel(at); } return true; }
+    if (e.detail < 2) {
+      const at = selAt(ed); if (!at) return true;
+      // Inside the selected frame, a press may be picking the frame up: the text is selected only if it's a click
+      if (sel && sel.block === at.block && sel.item !== undefined && sel.item === at.item && !sel.el) {
+        const x0 = e.clientX, y0 = e.clientY;
+        const up = (ev: PointerEvent) => { window.removeEventListener('pointerup', up); if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) { setMulti([]); setSel(at); } };
+        window.addEventListener('pointerup', up); return true;
+      }
+      setMulti([]); setSel(at); return true;
+    }
     ed.focus();
     const r = document.caretRangeFromPoint?.(e.clientX, e.clientY); const ws = window.getSelection();
     if (r && ws && ed.contains(r.startContainer)) { ws.removeAllRanges(); ws.addRange(r); }
@@ -573,7 +582,9 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
       const node = t.closest('[data-el]') as HTMLElement | null;
       const inBox = !!node && node.closest('[data-item]') === box && !!node.dataset.el && !node.dataset.el.startsWith('img');
       const item = Number(box.dataset.item);
-      go = (ev) => (inBox ? startMove(ev, 'el', b.id, item, node!.dataset.el, node!) : startMove(ev, 'box', b.id, item, undefined, box));
+      // A selected frame is picked up whole, from anywhere inside it (as in Figma); otherwise what's under the pointer
+      const whole = sel?.block === b.id && sel.item === item && !sel.el;
+      go = (ev) => (inBox && !whole ? startMove(ev, 'el', b.id, item, node!.dataset.el, node!) : placed(b) ? moveOnGrid(ev, b, item, box) : startMove(ev, 'box', b.id, item, undefined, box));
     } else {
       // A part of the section (headline, text, images, added text), or else the whole section
       const part = t.closest('[data-part]') as HTMLElement | null;
@@ -782,7 +793,43 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
   }
   // ---------- Drawing on the 12-column grid, as in Figma: press with a tool, drag out a box that snaps to the cells, let go.
   // A click without dragging adds it at the cell clicked, at a default size; inside a frame, a click still adds into it.
-  const [drawing, setDrawing] = useState<{ grid: { top: number; left: number; width: number; height: number; colW: number; gap: number; rowTops: number[] }; box: { top: number; left: number; width: number; height: number }; label: string } | null>(null);
+  const [drawing, setDrawing] = useState<{ grid: { top: number; left: number; width: number; height: number; colW: number; gap: number; rowTops: number[]; /** the space between rows, when it isn't the column gap */ rgap?: number }; box: { top: number; left: number; width: number; height: number }; label: string } | null>(null);
+  /** A grid section whose frames all have a place on it (the 12-column grid, or a page rebuilt from Figma) */
+  const placed = (b: Block) => b.kind === 'grid' && !!(b.items || []).length && (b.items || []).every((x) => x.col && x.row);
+  /** Pick up a frame on the 12-column grid and put it anywhere: the grid shows, the frame keeps its size and snaps to
+   *  the cell under the pointer (held where it was grabbed), and lands there */
+  function moveOnGrid(e: PointerEvent, b: Block, i: number, box: HTMLElement) {
+    const gridEl = box.closest('.gb-grid') as HTMLElement | null; const it = (b.items || [])[i]; if (!gridEl || !it) return;
+    const a0 = document.activeElement as HTMLElement | null; if (a0?.isContentEditable) a0.blur();
+    window.getSelection()?.removeAllRanges();
+    const z = zoomOf(gridEl); const r0 = gridEl.getBoundingClientRect(); const cs = getComputedStyle(gridEl);
+    const gap = (parseFloat(cs.columnGap) || 0) * z, rowGap = (parseFloat(cs.rowGap) || 0) * z;
+    const rows = cs.gridTemplateRows.split(' ').map((v) => parseFloat(v) * z).filter((v) => v > 0);
+    const N = cs.gridTemplateColumns.split(' ').filter((v) => parseFloat(v) > 0).length || 12;
+    const g = gridCells({ left: r0.left, top: r0.top, width: r0.width }, gap, rows, N, rowGap);
+    const w = Math.min(N, it.w || 3), h = it.h || 1, col0 = (it.col || 1) - 1, row0 = (it.row || 1) - 1;
+    // Where in the frame it was grabbed, in cells, so the frame moves with the pointer
+    const dc = Math.max(0, Math.min(w - 1, g.colAt(e.clientX) - col0)), dr = Math.max(0, Math.min(h - 1, g.rowAt(e.clientY) - row0));
+    let at = { col: col0, row: row0 };
+    document.body.classList.add('ve-moving'); box.classList.add('ve-drag-src');
+    const show = () => {
+      const top = g.rowTop(at.row), bottom = g.rowTop(at.row + h) - rowGap;
+      const rowTops = Array.from({ length: Math.max(rows.length, at.row + h) + 2 }, (_, k) => g.rowTop(k) - r0.top);
+      setDrawing({ grid: { top: r0.top, left: r0.left, width: r0.width, height: Math.max(r0.height, bottom - r0.top) + g.colW, colW: g.colW, gap, rowTops, rgap: rowGap },
+        box: { top, left: g.colLeft(at.col), width: g.colLeft(at.col + w) - gap - g.colLeft(at.col), height: bottom - top }, label: `Column ${at.col + 1} · row ${at.row + 1}` });
+    };
+    show();
+    const mv = (ev: PointerEvent) => { at = { col: Math.max(0, Math.min(N - w, g.colAt(ev.clientX) - dc)), row: Math.max(0, Math.min(rows.length + 1, g.rowAt(ev.clientY) - dr)) }; show(); };
+    const up = () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      document.body.classList.remove('ve-moving'); box.classList.remove('ve-drag-src'); setDrawing(null);
+      if (at.col === col0 && at.row === row0) return;
+      const cur = latest.current?.chapters.find((c) => c.id === chId)?.blocks.find((x) => x.id === b.id); if (!cur?.items?.[i]) return;
+      editBlock(b.id, { items: cur.items.map((x, k) => (k === i ? { ...x, col: at.col + 1, row: at.row + 1 } : x)) });
+      setSel({ block: b.id, item: i });
+    };
+    mv(e); window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }
   function drawOnGrid(e: React.MouseEvent, b: Block, gridEl: HTMLElement) {
     const what = tool; if (!what || !['box', 'image', 'text', 'headline', 'label', 'button'].includes(what)) return false;
     e.preventDefault(); e.stopPropagation(); setSpot(null);
@@ -1415,7 +1462,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
           : <LayoutPicker onPick={(l) => insertLayout(picker.at, l)} onPickKind={(k) => insertAt(picker.at, k)} onClose={() => setPicker(null)} figma={figmaPick} />) : null}
         {ch ? <AddBar onReview={() => setReviewOpen((o) => !o)} reviewOpen={reviewOpen} reviewCount={reviewCount} ch={ch} sel={sel?.block === CHAPTER ? null : sel} tool={tool} onTool={(w) => { setTool(w); setSpot(null); }} onSection={() => { const at = sel && sel.block !== CHAPTER ? ch.blocks.findIndex((x) => x.id === sel.block) + 1 : ch.blocks.length; setPicker({ at: at > 0 ? at : ch.blocks.length }); }} /> : null}
         {moving ? <><div className="ve-ghost" style={{ left: moving.x + 14, top: moving.y + 10 }} aria-hidden>{moving.label}</div>{moving.line ? <div className={'ve-spot ' + (moving.kind === 'box' ? 'vline' : 'line')} style={{ top: moving.line.top, left: moving.line.left, width: moving.line.width, height: moving.line.height }} aria-hidden /> : null}</> : null}
-        {drawing ? <><div className="ve-drawgrid" style={{ top: drawing.grid.top, left: drawing.grid.left, width: drawing.grid.width, height: drawing.grid.height, ['--cw' as string]: `${drawing.grid.colW}px`, ['--gp' as string]: `${drawing.grid.gap}px` }} aria-hidden>{drawing.grid.rowTops.map((t, k) => <i key={k} style={{ top: t }} />)}</div>
+        {drawing ? <><div className="ve-drawgrid" style={{ top: drawing.grid.top, left: drawing.grid.left, width: drawing.grid.width, height: drawing.grid.height, ['--cw' as string]: `${drawing.grid.colW}px`, ['--gp' as string]: `${drawing.grid.gap}px` }} aria-hidden>{drawing.grid.rowTops.map((t, k, all) => { const rg = drawing.grid.rgap ?? drawing.grid.gap; const h = (all[k + 1] ?? t + drawing.grid.colW + rg) - t - rg; return t < drawing.grid.height ? <i key={k} style={{ top: t, height: Math.max(1, Math.min(h, drawing.grid.height - t)) }} /> : null; })}</div>
           <div className="ve-spot box ve-drawbox" style={drawing.box} aria-hidden><span>{drawing.label}</span></div></> : null}
         {tool && spot ? <div className={'ve-spot ' + spot.mode} style={{ top: spot.line.top, left: spot.line.left, width: spot.line.width, height: spot.line.height }} aria-hidden><span>{spot.label}</span></div> : null}
         {ch && multi.length > 1 ? (() => {
