@@ -8,6 +8,7 @@ import { projectStages } from '@/lib/features';
 import { blockText, frameToBlock, furnitureText, furnitureVisuals, type Block, type BlockMedia, type FNode, type Visual } from '@/lib/figma/blocks';
 import { resolvedText } from '@/lib/kit/fromProject';
 import { readSources, resolvePage } from '@/lib/figma/sources';
+import { paletteFromAssets } from '@/lib/portal/palette';
 import { buildGuideFromTemplate } from '@/lib/portal/templateBuild';
 import { pagesNamedForLayouts, readTemplate } from '@/lib/figma/template';
 
@@ -247,7 +248,8 @@ export async function buildGuide(projectId: string, mode: BuildMode = 'update', 
 
   const brand = (p.brand || {}) as { core?: { name: string; hex: string; note?: string }[] };
   const update: Record<string, unknown> = { content: { ...content, guide, ...(mode === 'fresh' ? { dismissedSlots: [] } : {}) } };
-  if ((mode === 'fresh' || !brand.core?.length) && guide.colours.length) update.brand = { ...brand, core: guide.colours.map((c) => ({ name: c.name, hex: c.hex, note: c.role })) };
+  // Once the Assets page is imported its palette is the palette; the guidelines never overwrite it
+  if (!paletteFromAssets(content) && (mode === 'fresh' || !brand.core?.length) && guide.colours.length) update.brand = { ...brand, core: guide.colours.map((c) => ({ name: c.name, hex: c.hex, note: c.role })) };
   const { error: ue } = await sb.from('projects').update(update).eq('id', projectId);
   if (ue) throw ue;
   await markImported();

@@ -201,7 +201,8 @@ export async function buildGuideFromTemplate(projectId: string, p: { figma_key?:
   const nextBrand: Record<string, unknown> = { ...brand };
   const core = (brand.core || []);
   if (doAssets && t.colours.length) {
-    const next = mode === 'add' && core.length ? [...core, ...t.colours.filter((c) => !core.some((x) => x.hex.toUpperCase() === c.hex.toUpperCase())).map((c) => ({ name: c.name, hex: c.hex, note: c.role }))] : t.colours.map((c) => ({ name: c.name, hex: c.hex, note: c.role }));
+    // The Assets page's palette is the palette, in every mode: colours picked up elsewhere (guideline pages) drop out
+    const next = t.colours.map((c) => ({ name: c.name, hex: c.hex, note: c.role }));
     const has = (l: { hex: string }[], h: string) => l.some((x) => x.hex.toUpperCase() === h.toUpperCase());
     report.colours = { total: next.length, added: next.filter((c) => !has(core, c.hex)).map((c) => `${c.name} ${c.hex.toUpperCase()}`), removed: core.filter((c) => !has(next, c.hex)).map((c) => `${c.name} ${c.hex.toUpperCase()}`) };
     nextBrand.core = next;
