@@ -6243,3 +6243,15 @@ body.ve-tool .gb-g12 .gb-grid { min-height: calc(var(--row) * 3 + var(--gap) * 2
 /* The editor's own labels and controls on the page keep the platform's typeface, never the brand's */
 .ve-slide-label, .ve-slide-label *, .ve-slide-lay, .ve-hidden, .ve-hidden *, .ve-slide-add, .ve-gap-btn, .ve-spot span, .ve-pgap-pop, .ve-pgap-pop *, [data-size]::after { font-family: var(--font) !important; letter-spacing: normal; text-transform: none; }
 .ve-slide-label .n { font-weight: 500; }
+
+/* The project header is sticky, so the editor's sticky toolbar and side panels stop below it, not under it. */
+@media (min-width: 761px) {
+  .pj-main .tb { top: calc(var(--pj-bar, 60px) + 8px); }
+  .pj-main .ve-side { top: calc(var(--pj-bar, 60px) + 12px); max-height: calc(100vh - var(--pj-bar, 60px) - 24px); }
+  .pj-main .pdf-film, .pj-main .pdf-insp, .pj-main .sx-side, .pj-main .sx-panel { top: calc(var(--pj-bar, 60px) + 12px); }
+  .pj-main .pdf-film { max-height: calc(100vh - var(--pj-bar, 60px) - 140px); }
+  .pj-main .sx-side { max-height: calc(100vh - var(--pj-bar, 60px) - 24px); }
+}
+@media (min-width: 1181px) {
+  .pj-main .dp { top: calc(var(--pj-bar, 60px) + 8px); max-height: calc(100vh - var(--pj-bar, 60px) - 16px); }
+}
