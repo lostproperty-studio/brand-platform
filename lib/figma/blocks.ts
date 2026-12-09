@@ -44,6 +44,7 @@ export type FrameLook = {
   /** Sizing, as in Figma: fill the space, hug the content, or a fixed size in pixels */
   sw?: 'fill' | 'hug' | number; sh?: 'fill' | 'hug' | number;
   /** Width as a share of the parent frame, in % (artwork brought in from Figma keeps its size relative to its card) */ swPct?: number;
+  /** Where a frame narrower than its parent sits across it */ self?: 'start' | 'center' | 'end';
   /** Auto layout on (Figma's ⇧A); off, the contents stack with the frame's spacing. Unset: on when a flow or alignment is set */ auto?: boolean;
   /** Auto layout of the frame's contents: vertical (default), horizontal, horizontal wrapping, or a grid */ flow?: 'col' | 'row' | 'wrap' | 'grid';
   /** Grid flow: the number of columns; and the space between rows (wrap and grid), in pixels */ gridCols?: number; gapY?: number;
@@ -258,6 +259,12 @@ export function frameToBlock(frame: FNode, opts: { cover?: boolean; colour?: boo
   const used = new Set<string>();
   // Colour swatches: filled shapes with a hex value written in or just below them
   const swatches: BlockSwatch[] = [];
+  const named = new Set<R>();
+  // A value label ("CMYK") with its value on the line below ("36, 0, 19, 42") reads as one: "CMYK 36, 0, 19, 42"
+  const valueOf = (t: T) => { if (/\d/.test(t.text)) return t.text.replace(/\n/g, ' · ');
+    const v = texts.find((x) => x !== t && Math.abs(x.box.x - t.box.x) < 4 && x.box.y >= t.box.y + t.box.h - 2 && x.box.y <= t.box.y + t.box.h + Math.max(16, t.size * 1.6) && /\d/.test(x.text));
+    if (v) used.add(v.id);
+    return v ? `${t.text.trim()} ${v.text.trim()}` : t.text.replace(/\n/g, ' · '); };
   for (const r of rects.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x)) {
     const near = texts.filter((t) => !used.has(t.id) && xOverlap(t.box, r.box) > Math.min(t.box.w, r.box.w) * 0.5 && t.box.y >= r.box.y - 4 && t.box.y <= r.box.y + r.box.h + Math.max(60, r.box.h * 0.6));
     const hexT = near.find((t) => HEXRE.test(t.text));
@@ -268,7 +275,8 @@ export function frameToBlock(frame: FNode, opts: { cover?: boolean; colour?: boo
     if (swatches.some((s) => s.hex === hex)) continue;
     const nameT = near.filter((t) => t !== hexT && /[a-z]{3,}/i.test(t.text) && !/\b(rgb|cmyk|pms|pantone|ral)\b/i.test(t.text)).sort((a, b) => b.size - a.size)[0];
     const own = hexT.text.replace(new RegExp(HEXRE.source, 'gi'), '').replace(/\bhex\b[:\s]*/i, '').trim();
-    const note = near.filter((t) => t !== hexT && t !== nameT && /\b(rgb|cmyk|pms|pantone|ral)\b/i.test(t.text)).map((t) => t.text.replace(/\n/g, ' · ')).join(' · ');
+    const note = near.filter((t) => t !== hexT && t !== nameT && /\b(rgb|cmyk|pms|pantone|ral)\b/i.test(t.text)).map(valueOf).join(' · ');
+    named.add(r);
     const pct = isTint ? Math.round((r.alpha ?? 1) * 100) : null;
     swatches.push({ name: nameT?.text.split('\n')[0] || (pct !== null ? `${BASE_NAMES[r.base!] || r.base} ${pct}%` : /[a-z]{3,}/i.test(own) ? own : hex), hex, note: [pct !== null ? `${r.base} at ${pct}%` : '', note].filter(Boolean).join(' · ') || undefined });
     near.forEach((t) => used.add(t.id));
@@ -277,10 +285,10 @@ export function frameToBlock(frame: FNode, opts: { cover?: boolean; colour?: boo
   // On colour pages, filled tiles are swatches even when no hex is written beside them: the fill is the value
   if (opts.colour) {
     for (const r of rects.filter((x) => area(x.box) / FA > 0.01).sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x)) {
-      if (swatches.some((s) => s.hex === r.hex) || (bg && r.hex === bg)) continue;
+      if (named.has(r) || swatches.some((s) => s.hex === r.hex) || (bg && r.hex === bg)) continue;
       const near = texts.filter((t) => !used.has(t.id) && xOverlap(t.box, r.box) > Math.min(t.box.w, r.box.w) * 0.5 && t.box.y >= r.box.y - 4 && t.box.y <= r.box.y + r.box.h + Math.max(60, r.box.h * 0.6));
       const nameT = near.filter((t) => /[a-z]{3,}/i.test(t.text) && !/\b(rgb|cmyk|pms|pantone|ral)\b/i.test(t.text)).sort((a, b) => b.size - a.size)[0];
-      const note = near.filter((t) => t !== nameT && /\b(rgb|cmyk|pms|pantone|ral)\b|\d+%/i.test(t.text)).map((t) => t.text.replace(/\n/g, ' · ')).join(' · ');
+      const note = near.filter((t) => t !== nameT && /\b(rgb|cmyk|pms|pantone|ral)\b|\d+%/i.test(t.text)).map(valueOf).join(' · ');
       const pct = (r.alpha ?? 1) < 0.99 ? Math.round((r.alpha ?? 1) * 100) : null;
       swatches.push({ name: nameT?.text.split('\n')[0] || (pct !== null ? `${BASE_NAMES[r.base!] || r.base} ${pct}%` : BASE_NAMES[r.hex] || r.hex), hex: r.hex, note: [pct !== null ? `${r.base} at ${pct}%` : '', note].filter(Boolean).join(' · ') || undefined });
       near.forEach((t) => used.add(t.id));
