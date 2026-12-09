@@ -84,7 +84,7 @@ function freshEls(it: BlockItem, styles: Styles, toItem: string): { els: ItemEl[
   return { els, styles: st };
 }
 /** A frame's own layout and look as a nested frame */
-const asFrame = (it: BlockItem, id: string): ItemEl => ({ id, kind: 'frame', name: it.name || (it.label || it.heading || itemEls(it).find((e) => e.text)?.text || '').replace(/\s+/g, ' ').trim().slice(0, 28) || undefined, hidden: it.hidden,
+const asFrame = (it: BlockItem, id: string): ItemEl => ({ id, kind: 'frame', name: it.name, // Figma's automatic names are left out where names are shown (ownName in blocks.ts) hidden: it.hidden,
   look: { ...(it.look || {}), ...(it.align ? { align: it.align } : {}), ...(it.gap !== undefined ? { gap: it.gap } : {}), ...(it.pad !== undefined && it.look?.pad === undefined ? { pad: it.pad } : {}), sw: it.look?.sw ?? 'fill' } });
 
 /** Wrap frames of a section in one new frame, where the first of them was: each becomes a frame inside it */

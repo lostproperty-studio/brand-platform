@@ -75,7 +75,8 @@ function Editable({ value, onSave, tag, className, placeholder, multiline, style
       else document.execCommand('insertText', false, t);
     },
     onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === 'Escape') { (e.target as HTMLElement).innerHTML = toHtml(value, !!multiline); (e.target as HTMLElement).blur(); }
+      // Esc stops editing and keeps the words, as in Figma (blurring saves them)
+      if (e.key === 'Escape') (e.target as HTMLElement).blur();
       if (e.key === 'Enter' && !multiline && !e.shiftKey) { e.preventDefault(); (e.target as HTMLElement).blur(); }
     }
   });
@@ -242,6 +243,8 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
       const b = sel && ch ? ch.blocks.find((x) => x.id === sel.block) : undefined;
       // Figma's: Esc and ⇧Enter select the parent (text → frame → section), Enter selects inside
       if (!typing && (e.key === 'Escape' || (e.key === 'Enter' && e.shiftKey))) { if (!sel) return; e.preventDefault(); if (sel.el && sel.item !== undefined && sel.block !== CHAPTER) setSel({ block: sel.block, item: sel.item }); else if (sel.item !== undefined && b && ['columns', 'grid', 'carousel'].includes(b.kind)) setSel({ block: sel.block, el: 'items' }); else if (b && sel.el && !sel.el.startsWith('grp:') && groupOf(b, textPart(sel.el))) setSel({ block: sel.block, el: 'grp:' + groupOf(b, textPart(sel.el))!.id }); else if (sel.el || sel.item !== undefined || sel.gap) setSel(sel.block === CHAPTER ? null : { block: sel.block }); else if (e.key === 'Escape') setSel(null); return; }
+      // Enter on selected text edits it, with all of it selected
+      if (!typing && e.key === 'Enter' && !cmd && !e.shiftKey) { const ed = document.querySelector('.ve-canvas .ed.ed-on') as HTMLElement | null; if (ed) { e.preventDefault(); ed.focus(); const ws = window.getSelection(); const r = document.createRange(); r.selectNodeContents(ed); ws?.removeAllRanges(); ws?.addRange(r); return; } }
       if (!typing && e.key === 'Enter' && !cmd && b && sel && sel.item === undefined && (!sel.el || sel.el === 'items') && (b.items || []).length) { e.preventDefault(); setSel({ block: b.id, item: 0 }); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && multi.length > 1 && picked()?.kind === 'els') { e.preventDefault(); frameAct('delete'); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && multi.length > 1) { e.preventDefault(); (document.querySelector('.dp .dp-act.danger') as HTMLButtonElement | null)?.click(); return; }
@@ -301,6 +304,20 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     if (pk === 'body') return { block: b.id, el: 'body' };
     if (pk?.startsWith('x-')) return { block: b.id, el: pk };
     return { block: b.id };
+  }
+  /** Text as in Figma: one click selects it (no caret, so it can be dragged), a double-click edits it with the caret
+   *  where you clicked. Text already being edited takes clicks as normal. */
+  function textClick(e: React.MouseEvent): boolean {
+    if (e.button !== 0 || window.matchMedia('(pointer: coarse)').matches) return false; // phones: a tap edits
+    const ed = (e.target as HTMLElement).closest('[contenteditable="true"]') as HTMLElement | null;
+    if (!ed || document.activeElement === ed) return false;
+    e.preventDefault();
+    const a0 = document.activeElement as HTMLElement | null; if (a0?.isContentEditable) a0.blur();
+    if (e.detail < 2) { const at = selAt(ed); if (at) { setMulti([]); setSel(at); } return true; }
+    ed.focus();
+    const r = document.caretRangeFromPoint?.(e.clientX, e.clientY); const ws = window.getSelection();
+    if (r && ws && ed.contains(r.startContainer)) { ws.removeAllRanges(); ws.addRange(r); }
+    return true;
   }
   function shiftPick(e: React.MouseEvent) {
     if (!e.shiftKey) { if (multi.length) setMulti([]); return; }
@@ -487,7 +504,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     return b;
   };
   // ---------- placing with the adding bar: pick a tool, the cursor becomes a cross, click where it goes
-  type Spot = { mode: 'line' | 'box'; block?: string; item?: number; index?: number; part?: number; parts?: string[]; label: string; line: { top: number; left: number; width: number; height: number } };
+  type Spot = { mode: 'line' | 'box'; block?: string; item?: number; index?: number; /** the frame inside the frame it goes into */ parent?: string; part?: number; parts?: string[]; label: string; line: { top: number; left: number; width: number; height: number } };
   const [picker, setPicker] = useState<{ at: number } | { convert: string } | null>(null);
   const [tool, setTool] = useState<AddWhat | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
@@ -499,11 +516,22 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     const blockEl = t.closest('[data-block]') as HTMLElement | null;
     const box = t.closest('[data-item]') as HTMLElement | null;
     if (box && blockEl && tool !== 'box' && tool !== 'swatch') {
-      const r = box.getBoundingClientRect();
-      const els = [...box.querySelectorAll('[data-el]')].filter((x) => x.closest('[data-item]') === box) as HTMLElement[];
+      // Into the innermost frame under the pointer, at any depth, between what's directly in it
+      const frEl = t.closest('.gi-frame-el') as HTMLElement | null; const fr = frEl && frEl.closest('[data-item]') === box ? frEl : null;
+      const holder = (x: HTMLElement) => { const f = x.parentElement?.closest('.gi-frame-el') as HTMLElement | null; return f && f.closest('[data-item]') === box ? f : null; };
+      const r = (fr || box).getBoundingClientRect();
+      const els = [...box.querySelectorAll('[data-el]')].filter((x) => x.closest('[data-item]') === box && holder(x as HTMLElement) === fr) as HTMLElement[];
+      // A horizontal frame takes things left to right: the mark is upright, between what's in it
+      const row = !!els[0]?.parentElement && getComputedStyle(els[0].parentElement).flexDirection.startsWith('row');
+      if (row) {
+        const index = els.filter((x) => { const q = x.getBoundingClientRect(); return q.left + q.width / 2 < e.clientX; }).length;
+        const x = index === 0 ? els[0].getBoundingClientRect().left - 3 : els[index - 1].getBoundingClientRect().right + 3;
+        return { mode: 'line', block: blockEl.dataset.block, item: Number(box.dataset.item), index, parent: fr?.dataset.el, label: `${WHAT[tool]} here`, line: { top: r.top + 4, left: x - 1, width: 2, height: r.height - 8 } };
+      }
       const index = els.filter((x) => { const q = x.getBoundingClientRect(); return q.top + q.height / 2 < e.clientY; }).length;
       const y = !els.length ? r.top + r.height / 2 : index === 0 ? els[0].getBoundingClientRect().top - 6 : els[index - 1].getBoundingClientRect().bottom + 6;
-      return { mode: 'line', block: blockEl.dataset.block, item: Number(box.dataset.item), index, label: `${WHAT[tool]} here`, line: { top: y - 1, left: r.left + 16, width: r.width - 32, height: 2 } };
+      const inset = fr ? 4 : 16;
+      return { mode: 'line', block: blockEl.dataset.block, item: Number(box.dataset.item), index, parent: fr?.dataset.el, label: `${WHAT[tool]} here`, line: { top: y - 1, left: r.left + inset, width: r.width - inset * 2, height: 2 } };
     }
     // Text anywhere in a section (not inside a box): it lands between the section's parts, on its grid
     if (!box && blockEl && (tool === 'text' || tool === 'headline' || tool === 'label' || tool === 'button')) {
@@ -740,7 +768,12 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     // Figma's way: a frame (F) or an image dropped into a frame becomes a frame inside it; an image is a frame filled with it
     const kind: ItemEl['kind'] = what === 'headline' ? 'heading' : what === 'text' ? 'text' : what === 'label' ? 'label' : what === 'spacer' ? 'spacer' : what === 'button' ? 'button' : 'frame';
     const ne: ItemEl = kind === 'button' ? { id: 'e-' + uid(), kind, text: 'Find out more', variant: 'primary' } : { id: 'e-' + uid(), kind, ...(kind === 'frame' ? { look: what === 'image' ? { ratio: '4:3' } : { ratio: '16:9', fill: { type: 'colour' as const, colour: '#EEEEEE' } } } : kind === 'spacer' ? { size: 32 } : { text: kind === 'heading' ? 'Headline' : kind === 'label' ? 'Label' : 'Write something…' }) };
-    els.splice(Math.min(sp.index ?? els.length, els.length), 0, ne);
+    // Before the index-th thing directly in its frame (or the item), else after everything in that frame
+    const sibs = kidsOf(els, sp.parent && els.some((x) => x.id === sp.parent) ? sp.parent : undefined);
+    if (sp.parent && els.some((x) => x.id === sp.parent)) ne.parent = sp.parent;
+    const before = sibs[sp.index ?? sibs.length];
+    const at = before ? els.indexOf(before) : ne.parent ? Math.max(...subtree(els, ne.parent).map((x) => els.findIndex((y) => y.id === x))) + 1 : els.length;
+    els.splice(at, 0, ne);
     editBlock(b.id, { items: items.map((x, n) => (n === sp.item ? { ...x, els, label: undefined, heading: undefined, body: undefined, media: undefined } : x)), styles });
     if (kind === 'frame') { setSel({ block: b.id, item: sp.item, el: `${it.id}.${ne.id}` }); if (what === 'image') pickImage(b.id, `look:${sp.item}:${ne.id}`); }
     else if (kind === 'spacer') setSel({ block: b.id, item: sp.item, el: `${it.id}.${ne.id}` });
@@ -1327,7 +1360,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
             const ed = tg.closest('[contenteditable="true"]') as HTMLElement | null; if (ed && document.activeElement === ed) ed.blur();
             const at = selAt(tg); if (!at) return; e.preventDefault();
             const cur = multi.length ? multi : sel ? [sel] : []; if (!cur.some((x) => selKey(x) === selKey(at))) { setMulti([]); setSel(at); }
-            setCmenu({ x: e.clientX, y: e.clientY }); }} onMouseMoveCapture={(e) => { if (tool && !drawing) { const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); setSpot(gb?.g12 && !(e.target as HTMLElement).closest('[data-item]') ? null : findSpot(e)); } }} onMouseLeave={() => setSpot(null)} onMouseDownCapture={(e) => { if (!tool) { shiftPick(e); return; } const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); const gEl = gb?.g12 ? bEl!.querySelector('.gb-g12 .gb-grid') as HTMLElement | null : null; if (gb && gEl && drawOnGrid(e, gb, gEl)) return; e.preventDefault(); e.stopPropagation(); place(findSpot(e)); }} onClickCapture={(e) => { if (tool) { e.preventDefault(); e.stopPropagation(); } }}>
+            setCmenu({ x: e.clientX, y: e.clientY }); }} onMouseMoveCapture={(e) => { if (tool && !drawing) { const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); setSpot(gb?.g12 && !(e.target as HTMLElement).closest('[data-item]') ? null : findSpot(e)); } }} onMouseLeave={() => setSpot(null)} onMouseDownCapture={(e) => { if (!tool) { if (!e.shiftKey && textClick(e)) return; shiftPick(e); return; } const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); const gEl = gb?.g12 ? bEl!.querySelector('.gb-g12 .gb-grid') as HTMLElement | null : null; if (gb && gEl && drawOnGrid(e, gb, gEl)) return; e.preventDefault(); e.stopPropagation(); place(findSpot(e)); }} onClickCapture={(e) => { if (tool) { e.preventDefault(); e.stopPropagation(); } }}>
           <article className="pt-page ve-page gsys">
             <header className="pt-chhead ve-chhead">
               <p className="mute"><span className="pt-n">{String(g.chapters.indexOf(ch) + 1).padStart(2, '0')}</span><Editable value={ch.kicker} tag="span" {...chText('kicker', '')} placeholder="Label" onSave={(v) => setCh({ kicker: v, edited: true })} /></p>

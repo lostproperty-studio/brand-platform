@@ -5,12 +5,13 @@
 // it) comes in as one locked image rather than being taken apart. Pure function over the REST node tree.
 
 import { FIGMA_GRID } from '../grid12';
-import { ratioOf, type Block, type BlockItem, type FNode, type ItemEl, type TextStyle, type TextCase, type Visual, type SectionLayout } from './blocks';
+import { ownName, ratioOf, type Block, type BlockItem, type FNode, type FrameLook, type ItemEl, type TextStyle, type TextCase, type Visual, type SectionLayout } from './blocks';
 
 type RN = FNode & {
   layoutMode?: 'NONE' | 'HORIZONTAL' | 'VERTICAL'; itemSpacing?: number; clipsContent?: boolean;
   paddingTop?: number; paddingRight?: number; paddingBottom?: number; paddingLeft?: number;
   cornerRadius?: number; strokeWeight?: number;
+  layoutSizingHorizontal?: 'FIXED' | 'HUG' | 'FILL'; layoutSizingVertical?: 'FIXED' | 'HUG' | 'FILL'; counterAxisAlignItems?: string; primaryAxisAlignItems?: string;
   fills?: { type: string; visible?: boolean; opacity?: number; color?: { r: number; g: number; b: number; a?: number } }[];
   style?: { fontFamily?: string; fontWeight?: number; fontSize?: number; lineHeightPx?: number; letterSpacing?: number; textCase?: string;
     textAlignHorizontal?: string; textDecoration?: string; textAutoResize?: string; paragraphSpacing?: number; leadingTrim?: string };
@@ -74,6 +75,8 @@ function classify(n: RN, page: Box): Kind {
   // A frame with its own fill or outline is a card, even when it only holds words
   const styled = !!solidOf(n) || stroked(n) || ls.some((l) => l.kind === 'shape' && bg(l));
   if (ks.length && ks.every((k) => k.type === 'TEXT' || classifyStack(k))) return styled ? 'card' : 'stack';
+  // An auto layout of words with chips among them (a lozenge, a tag) stays together, the chips as frames inside it
+  if (autoOf(n) && ks.some((k) => k.type === 'TEXT') && ks.every(wordsOnly)) return styled ? 'card' : 'stack';
   // A frame that only places things side by side (no fill or stroke of its own, nothing overlapping) is opened up
   if (!styled && ks.length > 1) {
     const bs = ks.map(boxOf).filter(Boolean) as Box[];
@@ -99,6 +102,42 @@ function classifyStack(n: RN): boolean {
   if (n.type === 'TEXT') return true;
   if (hasImage(n) || solidOf(n) || stroked(n) || DRAWN.has(n.type)) return false;
   const ks = kids(n).filter(hasContent); return ks.length > 0 && ks.every(classifyStack);
+}
+
+/** Words, or a frame of words with its own fill or outline (a chip), at any depth: nothing pictured */
+function wordsOnly(n: RN): boolean {
+  if (n.type === 'TEXT') return true;
+  if (hasImage(n) || DRAWN.has(n.type) || n.type === 'RECTANGLE') return false;
+  const ks = kids(n).filter(hasContent); return ks.length > 0 && ks.every(wordsOnly);
+}
+const autoOf = (n: RN) => !!n.layoutMode && n.layoutMode !== 'NONE';
+/** A frame's fill, stroke and corners, from itself or a shape filling it */
+function lookOf(n: RN, b: Box): FrameLook {
+  const bgShape = leaves(n, b).find((l) => l.kind === 'shape' && area(l.b) >= area(b) * 0.85)?.n;
+  const fill = solidOf(n) || (bgShape && solidOf(bgShape));
+  const stroke = stroked(n) ? n : bgShape && stroked(bgShape) ? bgShape : undefined;
+  const sc = stroke && (stroke.strokes || []).find((s) => s.visible !== false && s.color) as { color?: { r: number; g: number; b: number }; opacity?: number } | undefined;
+  const fa = fill ? Math.round((fill.opacity ?? 1) * 100) : 100;
+  return {
+    ...(fill?.color ? { fill: { type: 'colour' as const, colour: hexOf(fill.color) }, ...(fa < 100 ? { fillAlpha: fa } : {}) } : {}),
+    ...(sc?.color ? { stroke: { colour: hexOf(sc.color), width: stroke!.strokeWeight ?? 1 }, ...(sc.opacity !== undefined && sc.opacity < 1 ? { strokeAlpha: Math.round(sc.opacity * 100) } : {}) } : {}),
+    ...(typeof n.cornerRadius === 'number' && n.cornerRadius ? { radius: n.cornerRadius } : {})
+  };
+}
+const ALIGN_AX: Record<string, 'start' | 'center' | 'end' | 'between'> = { MIN: 'start', CENTER: 'center', MAX: 'end', SPACE_BETWEEN: 'between' };
+/** A frame inside a frame, as Figma has it: its look, auto layout (direction, gap, padding, alignment) and whether it
+ *  hugs its content or fills the space */
+function nestedFrame(n: RN, b: Box, id: string, parent?: string): ItemEl {
+  const row = n.layoutMode === 'HORIZONTAL';
+  const main = n.primaryAxisAlignItems && ALIGN_AX[n.primaryAxisAlignItems], cross = n.counterAxisAlignItems && ALIGN_AX[n.counterAxisAlignItems];
+  const ts = autoOf(n) ? [] : leaves(n, b).filter((l) => l.kind === 'text');
+  const inset = ts.length ? Math.max(0, Math.round(Math.min(...ts.map((t) => Math.min(t.b.x - b.x, t.b.y - b.y))))) : 0;
+  const hugW = n.layoutSizingHorizontal ? n.layoutSizingHorizontal === 'HUG' : row && autoOf(n);
+  const look: FrameLook = { ...lookOf(n, b), auto: true, flow: row ? 'row' : 'col', gap: Math.round(n.itemSpacing || 0),
+    padX: autoOf(n) ? Math.round(n.paddingLeft ?? 0) : inset, padY: autoOf(n) ? Math.round(n.paddingTop ?? 0) : inset,
+    sw: hugW ? 'hug' : 'fill', sh: n.layoutSizingVertical === 'FILL' ? 'fill' : 'hug',
+    ...(main || cross ? { align: row ? { x: main || 'start', y: cross || 'start' } : { x: cross || 'start', y: main || 'start' } } : {}) };
+  return { id, kind: 'frame', look, name: ownName(n.name), ...(parent ? { parent } : {}) };
 }
 
 /** The pieces of the page: wrappers (frames that only position other things) are opened up */
@@ -148,8 +187,8 @@ function textStyle(n: RN, opts: FaithfulOpts, w?: number): TextStyle {
 type Part = { el: ItemEl; style?: TextStyle; gap: number; size?: number; visual?: Visual };
 
 /** The elements of a text stack or card, in order, with the space before each */
-function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0, out: Part[] = []): Part[] {
-  const push = (p: Part) => out.push(p);
+function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0, out: Part[] = [], parent?: string, depth = 0): Part[] {
+  const push = (p: Part) => out.push(parent ? { ...p, el: { ...p.el, parent } } : p);
   if (n.type === 'TEXT') {
     if (!isText(n) || opts.furniture?.has(words(n))) return out;
     const b = boxOf(n)!;
@@ -164,7 +203,7 @@ function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0,
     push({ el: { id: 'e' + uid(n.id), kind: 'text', text: ks.map(words).filter(Boolean).join(' ') }, style: textStyle(first, opts, b.w), gap: gap0, size: first.style?.fontSize });
     return out;
   }
-  const auto = n.layoutMode === 'VERTICAL';
+  const auto = autoOf(n);
   const order = auto ? ks : [...ks].sort((a, b) => (boxOf(a)?.y || 0) - (boxOf(b)?.y || 0) || (boxOf(a)?.x || 0) - (boxOf(b)?.x || 0));
   let prevBottom: number | null = null;
   order.forEach((k, i) => {
@@ -172,7 +211,10 @@ function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0,
     const g = i === 0 ? gap0 : auto ? n.itemSpacing || 0 : Math.max(0, b.y - (prevBottom ?? b.y));
     prevBottom = b.y + b.h;
     const kind = k.type === 'TEXT' ? 'text' : classify(k, page);
-    if (kind === 'text' || kind === 'stack' || kind === 'wrapper' || kind === 'card') { partsOf(k, page, opts, itemId, g, out); return; }
+    // A frame with its own look (a chip, a panel), or a row of mixed things, stays a frame, with what's in it inside
+    const row = k.layoutMode === 'HORIZONTAL' && kids(k).filter(hasContent).length > 1 && !kids(k).filter(hasContent).every((x) => x.type === 'TEXT');
+    if ((kind === 'card' || row) && depth < 8) { const fid = 'e' + uid(k.id); push({ el: nestedFrame(k, b, fid), gap: g }); partsOf(k, page, opts, itemId, 0, out, fid, depth + 1); return; }
+    if (kind === 'text' || kind === 'stack' || kind === 'wrapper' || kind === 'card') { partsOf(k, page, opts, itemId, g, out, parent, depth + 1); return; }
     if (kind === 'image' || kind === 'graphic') {
       const id = 'e' + uid(k.id);
       const graphic = kind === 'graphic';
@@ -274,17 +316,18 @@ export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: O
     if (p.kind === 'image' || p.kind === 'graphic') {
       const graphic = p.kind === 'graphic';
       visuals.push({ nodeId: p.n.id, kind: graphic ? 'graphic' : 'photo', w: Math.round(p.b.w), h: Math.round(p.b.h), share: area(p.b) / area(page), item: id });
-      return { id, ...at, gap: 0, align: { y: 'start' }, name: p.n.name,
+      return { id, ...at, gap: 0, align: { y: 'start' }, name: ownName(p.n.name),
         els: [{ id: 'e' + uid(p.n.id), kind: 'frame', look: { fill: { type: 'image', media: { path: '', w: Math.round(p.b.w), h: Math.round(p.b.h), kind: graphic ? 'graphic' : 'photo', nodeId: p.n.id } }, fit: graphic ? 'fit' : 'fill', ratio: ratioOf(p.b.w, p.b.h), ...(typeof p.n.cornerRadius === 'number' && p.n.cornerRadius ? { radius: p.n.cornerRadius } : {}) } }] };
     }
     const parts = partsOf(p.n, page, opts, id);
     for (const v of parts) if (v.visual) visuals.push(v.visual);
     // The space between elements: the most common gap, with spacers where Figma's spacing differs
-    const gs = parts.slice(1).map((x) => Math.round(x.gap));
+    const top = parts.filter((x) => !x.el.parent);
+    const gs = top.slice(1).map((x) => Math.round(x.gap));
     const common = gs.length ? [...gs].sort((a, b) => gs.filter((x) => x === b).length - gs.filter((x) => x === a).length || a - b)[0] : 0;
     const els: ItemEl[] = [];
     parts.forEach((x, k) => {
-      if (k > 0 && Math.round(x.gap) - common > 2) els.push({ id: `s${uid(x.el.id)}`, kind: 'spacer', size: Math.round(x.gap) - common });
+      if (!x.el.parent && top.indexOf(x) > 0 && Math.round(x.gap) - common > 2) els.push({ id: `s${uid(x.el.id)}`, kind: 'spacer', size: Math.round(x.gap) - common });
       // Labels, headlines and text, for search and the brand chat; the look comes from the style either way
       const big = (x.size || 0) >= median * 1.5;
       const next = parts[k + 1];
@@ -292,19 +335,10 @@ export function frameToLayout(frame: FNode, opts: FaithfulOpts = {}): { block: O
       els.push(el);
       if (x.style) styles[`${id}.${el.id}`] = x.style;
     });
-    const item: BlockItem = { id, ...at, els, gap: common, align: { y: 'start' }, name: p.n.name };
+    const item: BlockItem = { id, ...at, els, gap: common, align: { y: 'start' }, name: ownName(p.n.name) };
     if (p.kind === 'card') {
       const n = p.n;
-      const bgShape = leaves(n, p.b).find((l) => l.kind === 'shape' && area(l.b) >= area(p.b) * 0.85)?.n;
-      const fill = solidOf(n) || (bgShape && solidOf(bgShape));
-      const stroke = stroked(n) ? n : bgShape && stroked(bgShape) ? bgShape : undefined;
-      const sc = stroke && (stroke.strokes || []).find((s) => s.visible !== false && s.color);
-      const fa = fill ? Math.round((fill.opacity ?? 1) * 100) : 100;
-      item.look = {
-        ...(fill?.color ? { fill: { type: 'colour' as const, colour: hexOf(fill.color) }, ...(fa < 100 ? { fillAlpha: fa } : {}) } : {}),
-        ...(sc?.color ? { stroke: { colour: hexOf(sc.color), width: stroke!.strokeWeight ?? 1 }, ...((sc as { opacity?: number }).opacity !== undefined && (sc as { opacity?: number }).opacity! < 1 ? { strokeAlpha: Math.round((sc as { opacity?: number }).opacity! * 100) } : {}) } : {}),
-        ...(typeof n.cornerRadius === 'number' && n.cornerRadius ? { radius: n.cornerRadius } : {})
-      };
+      item.look = lookOf(n, p.b);
       // Padding: auto layout's own, or how far in the content starts
       const inner = (n.layoutMode && n.layoutMode !== 'NONE') ? n : kids(n).find((k) => k.layoutMode && k.layoutMode !== 'NONE' && area(boxOf(k) || { x: 0, y: 0, w: 0, h: 0 }) >= area(p.b) * 0.6);
       const ib = inner && boxOf(inner);

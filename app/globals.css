@@ -6262,3 +6262,17 @@ body.ve-tool .gb-g12 .gb-grid { min-height: calc(var(--row) * 3 + var(--gap) * 2
   .ve-side > .ly { border-top: 0; padding-top: 10px; }
   .ve-side > .ve-chs > .ve-label { margin-top: 4px; padding: 0 6px; }
 }
+
+/* Editors: one light grey behind everything (side panels, toolbar and sections float on it), instead of a grey box behind the canvas only */
+@media (min-width: 901px) {
+  .pj-main:has(.ve-grid, .pd2-ui) { background: #F5F5F5; }
+  .pj-main:has(.ve-grid, .pd2-ui) > .pj-head { background: rgba(255,255,255,.92); border-bottom: 1px solid var(--line); }
+  .ve-grid .ve-canvas { background: none; border-radius: 0; }
+  .ve-grid .ve-page { padding-left: 0; padding-right: 0; padding-top: 8px; }
+  .ve-grid .ve-chset { background: #fff; box-shadow: 0 0 0 1px var(--line); }
+}
+/* Text isn't being typed until it's double-clicked, so it shows the normal pointer */
+@media (pointer: fine) { .ve-canvas .ed:not(:focus) { cursor: default; } }
+/* Fill and stroke sit under the frame's Style presets, as one section */
+.dp-sec.fp-sub { border-top: 0; padding-top: 2px; }
+.dp-sec.fp-sub > .dp-h { font-size: 12px; }

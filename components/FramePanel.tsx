@@ -48,7 +48,11 @@ function ratioFrom(w: number, h: number) {
 }
 const ratioNum = (r?: string) => { const [a, b] = (r || '').split(':').map(Number); return a && b ? a / b : undefined; };
 
-export function FramePanel({ look = {}, set, palette, upload, layout, sizing = true, hasContent, pageColours = [], onMake, measure }: {
+export function FramePanel({ look = {}, set, palette, upload, layout, sizing = true, hFill, grid, presets, hasContent, pageColours = [], onMake, measure }: {
+  /** The height fills by default (a frame in a grid fills its cell); otherwise it hugs its content */
+  hFill?: boolean;
+  /** Where it sits on the section's grid (columns and rows spanned), shown with its size */ grid?: React.ReactNode;
+  /** Ready-made styles; Fill and Stroke then sit under them in one Style section */ presets?: React.ReactNode;
   look?: FrameLook; set: (l: FrameLook, key?: string) => void; palette: { name: string; hex: string }[]; upload: () => void; pageColours?: string[]; onMake?: () => void;
   /** For a frame that holds content: its alignment and gap (the gap and padding follow the guide's rules unless set) */
   layout?: { align?: BoxAlign; setAlign: (a: BoxAlign | undefined) => void; gap?: number; gapRule: number; setGap: (n?: number) => void; padRule: number; alignGrid: React.ReactNode };
@@ -89,7 +93,7 @@ export function FramePanel({ look = {}, set, palette, upload, layout, sizing = t
           <button type="button" className={'tx-ic fp-wrap' + (look.flow === 'wrap' && auto ? ' on' : '')} disabled={!auto || (flowNow !== 'row')} onClick={() => p({ flow: look.flow === 'wrap' ? 'row' : 'wrap' })} aria-pressed={look.flow === 'wrap'} aria-label="Wrap onto new rows" data-tip="Wrap"><WrapText {...I} /></button></div></> : null}
       {sizing ? <><div className="tx-lab">{auto || !layout ? 'Resizing' : 'Dimensions'}</div>
         <div className="fp-wh"><SizeField axis="W" value={look.sw} fallback="fill" set={(v) => p({ sw: v, swPct: undefined }, 'sw')} shown={size?.w} />
-          <SizeField axis="H" value={locked ? undefined : look.sh} fallback="hug" follows={locked} shown={locked ? (typeof look.sw === 'number' && r ? look.sw / r : size?.h) : size?.h}
+          <SizeField axis="H" value={locked ? undefined : look.sh} fallback={hFill ? 'fill' : 'hug'} follows={locked} shown={locked ? (typeof look.sw === 'number' && r ? look.sw / r : size?.h) : size?.h}
             set={(v) => {
               if (!locked) return p({ sh: v }, 'sh');
               // Locked: a new height keeps the shape, so the width moves with it
@@ -97,6 +101,7 @@ export function FramePanel({ look = {}, set, palette, upload, layout, sizing = t
             }} />
           <button type="button" className={'fp-lock' + (locked ? ' on' : '')} onClick={toggleLock} aria-pressed={locked} aria-label={locked ? 'Unlock the proportions' : 'Lock the proportions'} data-tip={locked ? `Proportions locked at ${look.ratio}` : 'Lock aspect ratio'}>{locked ? <Link2 {...I} /> : <Link2Off {...I} />}</button>
         </div></> : null}
+      {grid}
       {layout && !auto ? <><div className="tx-lab">Spacing</div><div className="tx-2"><ScaleSelect value={layout.gap} auto={layout.gapRule} set={layout.setGap} label="Space between items" icon={<span className="tx-glyph">↕</span>} /></div></> : null}
       {layout && auto && flowNow !== 'grid' ? <div className="fp-ag">
         <div><div className="tx-lab">Alignment</div>{layout.alignGrid}</div>
@@ -130,7 +135,8 @@ export function FramePanel({ look = {}, set, palette, upload, layout, sizing = t
       <div className="tx-2"><Num value={look.opacity ?? 100} set={(n) => p({ opacity: n === undefined || n >= 100 ? undefined : n }, 'opacity')} label="Opacity" icon={<span className="tx-glyph">▦</span>} unit="%" max={100} step={5} /><Num value={look.radius} placeholder={0} set={(n) => p({ radius: n || undefined }, 'radius')} label="Corner radius" icon={<Scan size={13} strokeWidth={1.75} aria-hidden />} max={400} /></div>
     </section>
 
-    <section className="dp-sec tx" aria-label="Fill">
+    {presets ? <section className="dp-sec tx" aria-label="Style"><p className="dp-h">Style</p>{presets}</section> : null}
+    <section className={'dp-sec tx' + (presets ? ' fp-sub' : '')} aria-label="Fill">
       <p className="dp-h">Fill<span className="dp-h-x">{kind === 'none' ? <button type="button" className="tx-ic" onClick={() => { p({ fill: { type: 'colour', colour: palette[0]?.hex || '#EEEEEE' } }); setPicker('fill'); }} aria-label="Add a fill" data-tip="Add fill"><Plus {...I} /></button> : <button type="button" className="tx-ic" onClick={() => { p({ fill: undefined, fillAlpha: undefined }); setPicker(null); }} aria-label="Remove the fill" data-tip="Remove fill"><Minus {...I} /></button>}</span></p>
       {look.fill ? <button type="button" className={'fp-swbtn' + (picker === 'fill' ? ' on' : '')} onClick={() => setPicker(picker === 'fill' ? null : 'fill')} aria-expanded={picker === 'fill'}>
         <span className="tx-sw" style={{ background: look.fill.type === 'colour' ? look.fill.colour : look.fill.type === 'gradient' ? `linear-gradient(90deg, ${look.fill.stops.map((x) => `${x.colour} ${x.pos}%`).join(', ')})` : '#ddd' }}>{media ? (media.video ? <Video size={11} strokeWidth={2} aria-hidden /> : <ImageIcon size={11} strokeWidth={2} aria-hidden />) : null}</span>
@@ -140,7 +146,7 @@ export function FramePanel({ look = {}, set, palette, upload, layout, sizing = t
       {picker === 'fill' ? <FillPicker look={look} set={(patch, key) => p(patch, key)} palette={palette} pageColours={pageColours} upload={upload} onMake={onMake} onClose={() => setPicker(null)} /> : null}
     </section>
 
-    <section className="dp-sec tx" aria-label="Stroke">
+    <section className={'dp-sec tx' + (presets ? ' fp-sub' : '')} aria-label="Stroke">
       <p className="dp-h">Stroke<span className="dp-h-x">{look.stroke ? <button type="button" className="tx-ic" onClick={() => p({ stroke: undefined, strokeAlpha: undefined })} aria-label="Remove the stroke" data-tip="Remove stroke"><Minus {...I} /></button> : <button type="button" className="tx-ic" onClick={() => p({ stroke: { colour: palette[0]?.hex || '#000000', width: 1 } })} aria-label="Add a stroke" data-tip="Add stroke"><Plus {...I} /></button>}</span></p>
       {look.stroke ? <>
         <button type="button" className={'fp-swbtn' + (picker === 'stroke' ? ' on' : '')} onClick={() => setPicker(picker === 'stroke' ? null : 'stroke')}><span className="tx-sw" style={{ background: look.stroke.colour }} /><span className="fp-swl">{look.stroke.colour.replace('#', '').toUpperCase()}</span><span className="fp-swa">{look.strokeAlpha ?? 100}%</span></button>
