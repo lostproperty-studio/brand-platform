@@ -242,6 +242,8 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
       const b = sel && ch ? ch.blocks.find((x) => x.id === sel.block) : undefined;
       // Figma's: Esc and ⇧Enter select the parent (text → frame → section), Enter selects inside
       if (!typing && (e.key === 'Escape' || (e.key === 'Enter' && e.shiftKey))) { if (!sel) return; e.preventDefault(); if (sel.el && sel.item !== undefined && sel.block !== CHAPTER) setSel({ block: sel.block, item: sel.item }); else if (sel.item !== undefined && b && ['columns', 'grid', 'carousel'].includes(b.kind)) setSel({ block: sel.block, el: 'items' }); else if (b && sel.el && !sel.el.startsWith('grp:') && groupOf(b, textPart(sel.el))) setSel({ block: sel.block, el: 'grp:' + groupOf(b, textPart(sel.el))!.id }); else if (sel.el || sel.item !== undefined || sel.gap) setSel(sel.block === CHAPTER ? null : { block: sel.block }); else if (e.key === 'Escape') setSel(null); return; }
+      // Enter on selected text edits it, with all of it selected
+      if (!typing && e.key === 'Enter' && !cmd && !e.shiftKey) { const ed = document.querySelector('.ve-canvas .ed.ed-on') as HTMLElement | null; if (ed) { e.preventDefault(); ed.focus(); const ws = window.getSelection(); const r = document.createRange(); r.selectNodeContents(ed); ws?.removeAllRanges(); ws?.addRange(r); return; } }
       if (!typing && e.key === 'Enter' && !cmd && b && sel && sel.item === undefined && (!sel.el || sel.el === 'items') && (b.items || []).length) { e.preventDefault(); setSel({ block: b.id, item: 0 }); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && multi.length > 1 && picked()?.kind === 'els') { e.preventDefault(); frameAct('delete'); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && multi.length > 1) { e.preventDefault(); (document.querySelector('.dp .dp-act.danger') as HTMLButtonElement | null)?.click(); return; }
@@ -301,6 +303,20 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     if (pk === 'body') return { block: b.id, el: 'body' };
     if (pk?.startsWith('x-')) return { block: b.id, el: pk };
     return { block: b.id };
+  }
+  /** Text as in Figma: one click selects it (no caret, so it can be dragged), a double-click edits it with the caret
+   *  where you clicked. Text already being edited takes clicks as normal. */
+  function textClick(e: React.MouseEvent): boolean {
+    if (e.button !== 0 || window.matchMedia('(pointer: coarse)').matches) return false; // phones: a tap edits
+    const ed = (e.target as HTMLElement).closest('[contenteditable="true"]') as HTMLElement | null;
+    if (!ed || document.activeElement === ed) return false;
+    e.preventDefault();
+    const a0 = document.activeElement as HTMLElement | null; if (a0?.isContentEditable) a0.blur();
+    if (e.detail < 2) { const at = selAt(ed); if (at) { setMulti([]); setSel(at); } return true; }
+    ed.focus();
+    const r = document.caretRangeFromPoint?.(e.clientX, e.clientY); const ws = window.getSelection();
+    if (r && ws && ed.contains(r.startContainer)) { ws.removeAllRanges(); ws.addRange(r); }
+    return true;
   }
   function shiftPick(e: React.MouseEvent) {
     if (!e.shiftKey) { if (multi.length) setMulti([]); return; }
@@ -1327,7 +1343,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
             const ed = tg.closest('[contenteditable="true"]') as HTMLElement | null; if (ed && document.activeElement === ed) ed.blur();
             const at = selAt(tg); if (!at) return; e.preventDefault();
             const cur = multi.length ? multi : sel ? [sel] : []; if (!cur.some((x) => selKey(x) === selKey(at))) { setMulti([]); setSel(at); }
-            setCmenu({ x: e.clientX, y: e.clientY }); }} onMouseMoveCapture={(e) => { if (tool && !drawing) { const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); setSpot(gb?.g12 && !(e.target as HTMLElement).closest('[data-item]') ? null : findSpot(e)); } }} onMouseLeave={() => setSpot(null)} onMouseDownCapture={(e) => { if (!tool) { shiftPick(e); return; } const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); const gEl = gb?.g12 ? bEl!.querySelector('.gb-g12 .gb-grid') as HTMLElement | null : null; if (gb && gEl && drawOnGrid(e, gb, gEl)) return; e.preventDefault(); e.stopPropagation(); place(findSpot(e)); }} onClickCapture={(e) => { if (tool) { e.preventDefault(); e.stopPropagation(); } }}>
+            setCmenu({ x: e.clientX, y: e.clientY }); }} onMouseMoveCapture={(e) => { if (tool && !drawing) { const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); setSpot(gb?.g12 && !(e.target as HTMLElement).closest('[data-item]') ? null : findSpot(e)); } }} onMouseLeave={() => setSpot(null)} onMouseDownCapture={(e) => { if (!tool) { if (!e.shiftKey && textClick(e)) return; shiftPick(e); return; } const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); const gEl = gb?.g12 ? bEl!.querySelector('.gb-g12 .gb-grid') as HTMLElement | null : null; if (gb && gEl && drawOnGrid(e, gb, gEl)) return; e.preventDefault(); e.stopPropagation(); place(findSpot(e)); }} onClickCapture={(e) => { if (tool) { e.preventDefault(); e.stopPropagation(); } }}>
           <article className="pt-page ve-page gsys">
             <header className="pt-chhead ve-chhead">
               <p className="mute"><span className="pt-n">{String(g.chapters.indexOf(ch) + 1).padStart(2, '0')}</span><Editable value={ch.kicker} tag="span" {...chText('kicker', '')} placeholder="Label" onSave={(v) => setCh({ kicker: v, edited: true })} /></p>
