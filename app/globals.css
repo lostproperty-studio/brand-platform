@@ -6185,13 +6185,13 @@ body.wb-dragging, body.wb-dragging * { cursor: grabbing !important; user-select:
 .ga.fl-r.ga-y-end { align-items: flex-end; }
 .ga.fl-r.ga-y-between { align-items: stretch; }
 /* Layers: the right-click menu */
-.ly-menu { position: fixed; z-index: 1000; min-width: 220px; padding: 6px; border-radius: 10px; background: #1e1e1e; color: #fff; box-shadow: 0 8px 28px rgba(0,0,0,.28); font: 13px/1 var(--font); }
+.ly-menu { position: fixed; z-index: 2147483000; min-width: 220px; padding: 6px; border-radius: 10px; background: #fff; color: #000; box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 10px 32px rgba(0,0,0,.16); font: 13px/1 var(--font); }
 .ly-menu button { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
-.ly-menu button:hover:not(:disabled), .ly-menu button:focus-visible { background: #0d99ff; outline: none; }
-.ly-menu button:disabled { color: rgba(255,255,255,.35); }
-.ly-menu kbd { font: inherit; color: rgba(255,255,255,.55); }
-.ly-menu button:hover:not(:disabled) kbd { color: rgba(255,255,255,.85); }
-.ly-menu hr { height: 1px; margin: 5px 4px; border: 0; background: rgba(255,255,255,.14); }
+.ly-menu button:hover:not(:disabled), .ly-menu button:focus-visible { background: #f0f0f0; outline: none; }
+.ly-menu button:disabled { color: rgba(0,0,0,.3); }
+.ly-menu kbd { font: inherit; color: rgba(0,0,0,.45); }
+.ly-menu button:hover:not(:disabled) kbd { color: rgba(0,0,0,.6); }
+.ly-menu hr { height: 1px; margin: 5px 4px; border: 0; background: rgba(0,0,0,.08); }
 /* Design panel: Layout / Auto layout */
 .fp-al.on { background: rgba(13,153,255,.14); color: #0d99ff; }
 .fp-flow { align-items: center; gap: 6px; }
@@ -6233,3 +6233,13 @@ body.wb-dragging, body.wb-dragging * { cursor: grabbing !important; user-select:
 .ve-block :is(.gb-grid, .gb-columns, .gc-wrap, .gc-track):has(.ve-itemsel),
 .ve-block[data-sel="frame"] [data-part="items"] > :is(.gb-columns, .gb-grid) { outline: 1px dotted var(--sel) !important; outline-offset: -1px !important; }
 .ve-dropon { outline-width: 1px !important; }
+/* Drawing on the 12-column grid: the columns and rows show while you draw, and the box snaps to them */
+.ve-drawgrid { position: fixed; z-index: 43; pointer-events: none; background: repeating-linear-gradient(90deg, rgba(13, 153, 255, .07) 0 var(--cw), transparent var(--cw) calc(var(--cw) + var(--gp))); }
+.ve-drawgrid > i { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed rgba(13, 153, 255, .35); }
+.ve-spot.box.ve-drawbox { outline-width: 1px; border-radius: 0; background: rgba(13, 153, 255, .08); }
+.ve-spot.box.ve-drawbox span { top: auto; bottom: -24px; left: 50%; transform: translateX(-50%); }
+/* Room to draw under what is there: two empty rows while a tool is in hand */
+body.ve-tool .gb-g12 .gb-grid { min-height: calc(var(--row) * 3 + var(--gap) * 2); padding-bottom: calc(var(--row) * 2 + var(--gap) * 2); cursor: crosshair; }
+/* The editor's own labels and controls on the page keep the platform's typeface, never the brand's */
+.ve-slide-label, .ve-slide-label *, .ve-slide-lay, .ve-hidden, .ve-hidden *, .ve-slide-add, .ve-gap-btn, .ve-spot span, .ve-pgap-pop, .ve-pgap-pop *, [data-size]::after { font-family: var(--font) !important; letter-spacing: normal; text-transform: none; }
+.ve-slide-label .n { font-weight: 500; }

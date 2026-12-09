@@ -10,7 +10,7 @@ import { LayoutPicker, convertSection, layoutLabel, layoutOf, newSection } from 
 import type { SectionLayout } from '@/lib/figma/blocks';
 import { CHAPTER, Shortcuts, Toolbar, type Sel, type ToolbarFont } from '@/components/GuideDock';
 import { SpaceCtl, StylesWindow } from '@/components/GuideStyles';
-import { newGridSection, onGrid, placeOnGrid } from '@/lib/grid12';
+import { CLICK_SIZE, drawnItem, gridCells, newGridSection, onGrid, placeOnGrid, spanOf } from '@/lib/grid12';
 import { CreativeDirector } from '@/components/CreativeDirector';
 import { IconPicker } from '@/components/IconPicker';
 import { MultiPanel, type MultiItem } from '@/components/MultiPanel';
@@ -747,6 +747,43 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     else if (kind === 'button') { setSel({ block: b.id, item: sp.item, el: `${it.id}.${ne.id}` }); focusNext.current = true; }
     else { setSel({ block: b.id, item: sp.item, el: `${it.id}.${ne.id}` }); focusNext.current = true; }
   }
+  // ---------- Drawing on the 12-column grid, as in Figma: press with a tool, drag out a box that snaps to the cells, let go.
+  // A click without dragging adds it at the cell clicked, at a default size; inside a frame, a click still adds into it.
+  const [drawing, setDrawing] = useState<{ grid: { top: number; left: number; width: number; height: number; colW: number; gap: number; rowTops: number[] }; box: { top: number; left: number; width: number; height: number }; label: string } | null>(null);
+  function drawOnGrid(e: React.MouseEvent, b: Block, gridEl: HTMLElement) {
+    const what = tool; if (!what || !['box', 'image', 'text', 'headline', 'label', 'button'].includes(what)) return false;
+    e.preventDefault(); e.stopPropagation(); setSpot(null);
+    const z = zoomOf(gridEl); const r0 = gridEl.getBoundingClientRect(); const cs = getComputedStyle(gridEl);
+    const gap = (parseFloat(cs.columnGap) || 0) * z;
+    const rows = cs.gridTemplateRows.split(' ').map((v) => parseFloat(v) * z).filter((v) => v > 0);
+    const g = gridCells({ left: r0.left, top: r0.top, width: r0.width }, gap, rows);
+    const a = { c: g.colAt(e.clientX), r: g.rowAt(e.clientY) };
+    const x0 = e.clientX, y0 = e.clientY; const target = e.target as HTMLElement;
+    let span = spanOf(a, a); let moved = false;
+    const show = () => {
+      const top = g.rowTop(span.row - 1), bottom = g.rowTop(span.row - 1 + span.h) - gap;
+      const rowTops = Array.from({ length: Math.max(rows.length, span.row + span.h) + 2 }, (_, k) => g.rowTop(k) - r0.top);
+      setDrawing({ grid: { top: r0.top, left: r0.left, width: r0.width, height: Math.max(r0.height, bottom - r0.top) + g.colW, colW: g.colW, gap, rowTops },
+        box: { top, left: g.colLeft(span.col - 1), width: g.colLeft(span.col - 1 + span.w) - gap - g.colLeft(span.col - 1), height: bottom - top }, label: `${span.w} × ${span.h}` });
+    };
+    show();
+    const mv = (ev: PointerEvent) => { if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return; moved = true; span = spanOf(a, { c: g.colAt(ev.clientX), r: g.rowAt(ev.clientY) }); show(); };
+    const up = () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); setDrawing(null);
+      // A click inside a frame adds into that frame, at the point clicked
+      if (!moved && target.closest('[data-item]')) { place(findSpot({ target, clientX: x0, clientY: y0 } as unknown as React.MouseEvent)); return; }
+      if (!moved) { const d = CLICK_SIZE[what] || { w: 3, h: 1 }; span = { ...span, w: Math.min(d.w, 13 - span.col), h: d.h }; }
+      setTool(null);
+      const cur = latest.current?.chapters.find((c) => c.id === chId)?.blocks.find((x) => x.id === b.id); if (!cur) return;
+      const it = drawnItem(what, span); const items = [...(cur.items || []), it]; const i = items.length - 1;
+      editBlock(b.id, { items });
+      if (what === 'box') setSel({ block: b.id, item: i });
+      else if (what === 'image') { setSel({ block: b.id, item: i, el: `${it.id}.img` }); pickImage(b.id, `look:${i}:img`); }
+      else { setSel({ block: b.id, item: i, el: `${it.id}.e1` }); focusNext.current = true; }
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    return true;
+  }
   // ---------- Fill with AI: a first draft of the selected text, from what's around it
   const [filling, setFilling] = useState(false);
   async function fillWithAi() {
@@ -1290,7 +1327,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
             const ed = tg.closest('[contenteditable="true"]') as HTMLElement | null; if (ed && document.activeElement === ed) ed.blur();
             const at = selAt(tg); if (!at) return; e.preventDefault();
             const cur = multi.length ? multi : sel ? [sel] : []; if (!cur.some((x) => selKey(x) === selKey(at))) { setMulti([]); setSel(at); }
-            setCmenu({ x: e.clientX, y: e.clientY }); }} onMouseMoveCapture={(e) => { if (tool) setSpot(findSpot(e)); }} onMouseLeave={() => setSpot(null)} onMouseDownCapture={(e) => { if (!tool) { shiftPick(e); return; } e.preventDefault(); e.stopPropagation(); place(findSpot(e)); }} onClickCapture={(e) => { if (tool) { e.preventDefault(); e.stopPropagation(); } }}>
+            setCmenu({ x: e.clientX, y: e.clientY }); }} onMouseMoveCapture={(e) => { if (tool && !drawing) { const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); setSpot(gb?.g12 && !(e.target as HTMLElement).closest('[data-item]') ? null : findSpot(e)); } }} onMouseLeave={() => setSpot(null)} onMouseDownCapture={(e) => { if (!tool) { shiftPick(e); return; } const bEl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null; const gb = bEl && ch?.blocks.find((x) => x.id === bEl.dataset.block); const gEl = gb?.g12 ? bEl!.querySelector('.gb-g12 .gb-grid') as HTMLElement | null : null; if (gb && gEl && drawOnGrid(e, gb, gEl)) return; e.preventDefault(); e.stopPropagation(); place(findSpot(e)); }} onClickCapture={(e) => { if (tool) { e.preventDefault(); e.stopPropagation(); } }}>
           <article className="pt-page ve-page gsys">
             <header className="pt-chhead ve-chhead">
               <p className="mute"><span className="pt-n">{String(g.chapters.indexOf(ch) + 1).padStart(2, '0')}</span><Editable value={ch.kicker} tag="span" {...chText('kicker', '')} placeholder="Label" onSave={(v) => setCh({ kicker: v, edited: true })} /></p>
@@ -1345,6 +1382,8 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
           : <LayoutPicker onPick={(l) => insertLayout(picker.at, l)} onPickKind={(k) => insertAt(picker.at, k)} onClose={() => setPicker(null)} figma={figmaPick} />) : null}
         {ch ? <AddBar onReview={() => setReviewOpen((o) => !o)} reviewOpen={reviewOpen} reviewCount={reviewCount} ch={ch} sel={sel?.block === CHAPTER ? null : sel} tool={tool} onTool={(w) => { setTool(w); setSpot(null); }} onSection={() => { const at = sel && sel.block !== CHAPTER ? ch.blocks.findIndex((x) => x.id === sel.block) + 1 : ch.blocks.length; setPicker({ at: at > 0 ? at : ch.blocks.length }); }} /> : null}
         {moving ? <><div className="ve-ghost" style={{ left: moving.x + 14, top: moving.y + 10 }} aria-hidden>{moving.label}</div>{moving.line ? <div className={'ve-spot ' + (moving.kind === 'box' ? 'vline' : 'line')} style={{ top: moving.line.top, left: moving.line.left, width: moving.line.width, height: moving.line.height }} aria-hidden /> : null}</> : null}
+        {drawing ? <><div className="ve-drawgrid" style={{ top: drawing.grid.top, left: drawing.grid.left, width: drawing.grid.width, height: drawing.grid.height, ['--cw' as string]: `${drawing.grid.colW}px`, ['--gp' as string]: `${drawing.grid.gap}px` }} aria-hidden>{drawing.grid.rowTops.map((t, k) => <i key={k} style={{ top: t }} />)}</div>
+          <div className="ve-spot box ve-drawbox" style={drawing.box} aria-hidden><span>{drawing.label}</span></div></> : null}
         {tool && spot ? <div className={'ve-spot ' + spot.mode} style={{ top: spot.line.top, left: spot.line.left, width: spot.line.width, height: spot.line.height }} aria-hidden><span>{spot.label}</span></div> : null}
         {ch && multi.length > 1 ? (() => {
           // What each selected thing is, and the text style or frame look it has now
