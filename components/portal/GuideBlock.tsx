@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { Block, BlockItem, BlockMedia, BlockSwatch, ItemEl, SectionText } from '@/lib/figma/blocks';
 import { Swatch } from '@/components/portal/Swatch';
 import { scaledTextProps } from '@/lib/textStyle';
@@ -53,11 +54,17 @@ export type EditKit = {
   grip?: (i: number, elId: string) => React.ReactNode;
 };
 
+/** A paragraph's words, with its line breaks (Figma's shift-return, kept as the U+2028 line separator) */
+function Lines({ t }: { t: string }) {
+  const ls = t.split('\u2028');
+  return <>{ls.map((l, i) => <Fragment key={i}>{i ? <br /> : null}{l}</Fragment>)}</>;
+}
+
 function Paras({ text, className, style }: { text?: string; className?: string; style?: React.CSSProperties }) {
   if (!text) return null;
   // Every line is its own paragraph, with paragraph spacing between: text typed, pasted and imported from Figma all
   // separate paragraphs differently, and they should all look the same
-  return <div className={className} style={style}>{text.split(/\n+/).filter((p) => p.trim()).map((p, i) => <p key={i}>{p}</p>)}</div>;
+  return <div className={className} style={style}>{text.split(/\n+/).filter((p) => p.trim()).map((p, i) => <p key={i}><Lines t={p} /></p>)}</div>;
 }
 
 /** A button, filled in its colour (the words pick black or white to read on it) or a text link. In the editor its words
@@ -102,7 +109,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     if (e.kind === 'button') { const key = `${it.id}.${e.id}`; const b2 = drawButton(e, edit?.itemElText ? edit.itemElText(i, e, { tag: 'p', className: 'gi-btn-t', placeholder: 'Button', multiline: false, key }) : undefined, edit?.isSel?.(key)); return b2 ? <div key={e.id} data-el={e.id} className={cls + ' gi-btn-el'}>{edit?.grip ? edit.grip(i, e.id) : null}{b2}</div> : null; }
     if (e.kind === 'image') { const mm = e.media && urls[e.media.path] ? e.media : undefined; const img = mm ? <img src={urls[mm.path]} alt="" loading="lazy" /> : null; return <div key={e.id} data-el={e.id} className={cls + ' gi-media'}>{edit?.grip ? edit.grip(i, e.id) : null}{edit?.itemElImage ? edit.itemElImage(i, e, img) : img}</div>; }
     const key = `${it.id}.${e.id}`; const tp = st(key); const el: El = { tag: e.kind === 'text' ? 'div' : 'p', className: (card ? CARD_CLS[e.kind] : CLS[e.kind]) + (tp.className ? ' ' + tp.className : ''), placeholder: e.kind === 'label' ? 'Label' : e.kind === 'heading' ? 'Headline' : 'Text', multiline: e.kind === 'text', style: tp.style, key };
-    return <div key={e.id} data-el={e.id} className={cls}>{edit?.grip ? edit.grip(i, e.id) : null}{edit?.itemElText ? edit.itemElText(i, e, el) : !e.text ? null : el.multiline ? <Paras text={e.text} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}>{e.text}</p>}</div>;
+    return <div key={e.id} data-el={e.id} className={cls}>{edit?.grip ? edit.grip(i, e.id) : null}{edit?.itemElText ? edit.itemElText(i, e, el) : !e.text ? null : el.multiline ? <Paras text={e.text} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}><Lines t={e.text} /></p>}</div>;
   }); };
   // The section's parts in the order set in the editor (or the layout's own order), each movable
   // Text placed freely in the section joins its parts; the space before each part can be set
@@ -360,7 +367,7 @@ function Frame({ look, media, urls, on, onPick, empty, onSize, kids, gap, gapY, 
   const sw = look?.sw, sh = ratio ? undefined : look?.sh;
   const fixed = !!ratio || sh === 'fill' || typeof sh === 'number';
   const style: React.CSSProperties = { ...lookVars(look, sz), ...(ratio ? { aspectRatio: ratio } : {}), ...(look?.pad && look.padX === undefined && look.padY === undefined ? { padding: sz ? sz(look.pad) : look.pad } : {}),
-    ...(look?.swPct ? { width: `${look.swPct}%`, maxWidth: '100%' } : typeof sw === 'number' ? { width: sw, maxWidth: '100%' } : sw === 'hug' ? { width: 'fit-content', maxWidth: '100%' } : {}), ...(typeof sh === 'number' ? { height: sh } : sh === 'fill' ? { flex: '1 1 auto', minHeight: 80 } : {}),
+    ...(look?.swPct ? { width: `${look.swPct}%`, maxWidth: '100%' } : typeof sw === 'number' ? { width: sw, maxWidth: '100%' } : sw === 'hug' ? { width: 'fit-content', maxWidth: '100%' } : {}), ...(typeof sh === 'number' ? { height: sh, minHeight: 0 } : sh === 'fill' ? { flex: '1 1 auto', minHeight: 80 } : {}),
     ...(look?.self === 'center' ? { marginInline: 'auto' } : look?.self === 'end' ? { marginLeft: 'auto' } : {}) };
   const has = !!look?.fill || !!m;
   const a = look?.align, auto = isAuto(look, a);

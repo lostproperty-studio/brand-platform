@@ -157,7 +157,8 @@ export async function buildGuide(projectId: string, mode: BuildMode = 'update', 
   const fontRole = (family: string) => fonts.find((f) => f.name && (norm(f.name) === norm(family) || (norm(f.name).length > 3 && norm(family).startsWith(norm(f.name)))))?.role;
   const readPage = (n: FNode, i: number, colour: boolean) => {
     if (i === 0) return frameToBlock(n, { cover: true, colour, furniture, furnitureVis });
-    if (colour) { const old = frameToBlock(n, { colour, furniture, furnitureVis }); if (old?.block.kind === 'swatches') return old; }
+    // A palette page is read as swatches; a colour page with pictures on it (examples, don'ts) is rebuilt like any other
+    if (colour) { const old = frameToBlock(n, { colour, furniture, furnitureVis }); if (old?.block.kind === 'swatches' && !old.visuals.some((v) => v.share > 0.03)) return old; }
     return frameToLayout(n, { furniture, fontRole, grid12 }) || frameToBlock(n, { colour, furniture, furnitureVis });
   };
   const perChapter = scan.chapters.map((c) => c.frames.map((f, i) => { const n = nodeById.get(f.id); const r = n ? readPage(n, i, keyFor(clean(c.title)) === 'colour') : null; return r ? { frame: f, ...r } : null; }).filter(Boolean) as { frame: ScanFrame; block: Omit<Block, 'original'>; visuals: Visual[] }[]);
