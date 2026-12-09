@@ -133,6 +133,8 @@ export function systemCss(sys: GuideSystem): string {
     // A sentence-case style: lowercase with the first letter up
     ...TYPE_IDS.filter((id) => sys.type[id].case === 'sentence').map((id) => `${WHERE[id].map((w) => `${S} ${w}::first-letter`).join(', ')} { text-transform: uppercase; }`),
     ...TYPE_IDS.map((id) => `${S} .ts-${id}.ts-${id} { ${decl(sys.type[id])} }`),
+    // Labs ('lpType'): under .lp-type, everything but headlines is in the platform's own typeface; the brand's are for headlines
+    `${(['h5', 'h6', 'body', 'caption'] as TypeId[]).flatMap((id) => [...WHERE[id], `.ts-${id}.ts-${id}`]).map((w) => `.lp-type ${S} ${w}`).join(', ')} { font-family: var(--font); }`,
     // Statements locked to a shape scale their type with the slide
     `${S} .gb-stmt.gb-ratio .gb-stmt-h { font-size: clamp(28px, 8cqw, 140px); }`,
     `${S} .gb-stmt.gb-ratio .gb-stmt-sub { font-size: clamp(16px, 2.2cqw, 30px); }`

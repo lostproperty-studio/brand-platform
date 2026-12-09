@@ -91,7 +91,7 @@ const secNo = (blocks: Block[], b: Block) => (b.hidden ? '–' : String(blocks.f
 /** Pictures in frames, everywhere, as frames filled with the picture */
 const unify = (g: Guide | null): Guide | null => { if (!g) return g; let changed = false; const chapters = g.chapters.map((c) => { const blocks = c.blocks.map((b) => { const n = unifyImages(b); if (n !== b) changed = true; return n; }); return blocks.some((b, k) => b !== c.blocks[k]) ? { ...c, blocks } : c; }); return changed ? { ...g, chapters } : g; };
 
-export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, fontCss, fonts: initialFonts = [], tier, colours = [], logoUrl = null, home, me = null, textGroups = false, grid12 = false }: { /** Labs: texts grouped in auto layout frames (⌘G) */ textGroups?: boolean; /** Labs: new layouts placed on the 12-column grid */ grid12?: boolean; me?: Me | null; home?: HomeData; projectId: string; slug: string; guide: Guide | null; content: Record<string, unknown>; thumbs: Record<string, string>; fontCss: string; fonts?: ProjectFont[]; tier?: Tier; colours?: { name: string; hex: string }[]; logoUrl?: string | null }) {
+export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, fontCss, fonts: initialFonts = [], tier, colours = [], logoUrl = null, home, me = null, textGroups = false, grid12 = false, lpType = false }: { /** Labs: body text, captions and labels in the platform's typeface, the brand's for headlines */ lpType?: boolean; /** Labs: texts grouped in auto layout frames (⌘G) */ textGroups?: boolean; /** Labs: new layouts placed on the 12-column grid */ grid12?: boolean; me?: Me | null; home?: HomeData; projectId: string; slug: string; guide: Guide | null; content: Record<string, unknown>; thumbs: Record<string, string>; fontCss: string; fonts?: ProjectFont[]; tier?: Tier; colours?: { name: string; hex: string }[]; logoUrl?: string | null }) {
   // Typefaces: only those uploaded to the project. A new one uploaded from the toolbar is loaded straight away.
   const [fonts, setFonts] = useState(initialFonts);
   const [liveFontCss, setLiveFontCss] = useState('');
@@ -1335,7 +1335,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
           reorder={(order) => layerBlock && editBlock(layerBlock.id, { order })} menu={layerMenu} /> : null}
         </aside>
 
-        {chId === HOME && home ? <HomeEditor projectId={projectId} home={home} colours={colours} fonts={toolbarFonts(fonts)} sys={sys} openStyles={(focus) => setStylesOpen({ focus })} chapters={g.chapters.filter((c) => !c.hidden && !c.removed).map((c) => c.title)} />
+        {chId === HOME && home ? <HomeEditor lpType={lpType} projectId={projectId} home={home} colours={colours} fonts={toolbarFonts(fonts)} sys={sys} openStyles={(focus) => setStylesOpen({ focus })} chapters={g.chapters.filter((c) => !c.hidden && !c.removed).map((c) => c.title)} />
           : null}
         {chId === HOME && home && stylesOpen ? <StylesWindow grid={grid12} sys={sys} auto={autoSys} setSys={setSysKey} fonts={toolbarFonts(fonts)} colours={colours} focus={stylesOpen.focus} onAddFont={(then) => setFontAsk(() => then)} onClose={() => setStylesOpen(null)} /> : null}
         {ch ? <div className="ve-main">
@@ -1354,7 +1354,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
                 </div>
               </div>
           </section>
-          <div className={'ve-canvas pt' + (tool ? ' ve-adding' : '')} onContextMenu={(e) => {
+          <div className={'ve-canvas pt' + (lpType ? ' lp-type' : '') + (tool ? ' ve-adding' : '')} onContextMenu={(e) => {
             // Right-click on the page: the same menu as the layers', for what's under the pointer (text being typed keeps the browser's own)
             const tg = e.target as HTMLElement; const ws = window.getSelection(); if (tool || (tg.isContentEditable && ws && !ws.isCollapsed && tg.contains(ws.anchorNode))) return;
             const ed = tg.closest('[contenteditable="true"]') as HTMLElement | null; if (ed && document.activeElement === ed) ed.blur();
@@ -1541,7 +1541,7 @@ function FontDialog({ projectId, fonts, onClose, onDone }: { projectId: string; 
 const HOME = '__home';
 /** The portal's home page as the first item in the guidelines: the brand's line and the welcome, edited in place */
 type HomeData = { client: string; line: string; intro: string; fallback: string; version?: string; title?: string; styles?: Record<string, TextStyle> };
-function HomeEditor({ projectId, home, chapters, colours, fonts, sys, openStyles }: { projectId: string; home: HomeData; chapters: string[]; colours: { name: string; hex: string }[]; fonts: ToolbarFont[]; sys: GuideSystem; openStyles: (focus?: TypeId) => void }) {
+function HomeEditor({ lpType, projectId, home, chapters, colours, fonts, sys, openStyles }: { lpType?: boolean; projectId: string; home: HomeData; chapters: string[]; colours: { name: string; hex: string }[]; fonts: ToolbarFont[]; sys: GuideSystem; openStyles: (focus?: TypeId) => void }) {
   const [msg, setMsg] = useState('');
   const [sel, setSel] = useState<Sel | null>(null);
   const [styles, setStyles] = useState<Record<string, TextStyle>>(home.styles || {});
@@ -1557,7 +1557,7 @@ function HomeEditor({ projectId, home, chapters, colours, fonts, sys, openStyles
   const t = (k: string, cls: string) => { const p = textProps(styles[k]); return { className: [cls, p.className].filter(Boolean).join(' '), style: p.style, on: sel?.el === k, onFocus: () => setSel({ block: CHAPTER, el: k }) }; };
   return <><div className="ve-main">
     <div className="tb" role="status"><span className="tb-ctx tb-empty" style={{ borderLeft: 0 }}><House size={15} strokeWidth={1.75} aria-hidden />Home page · {msg || 'Click the title or the welcome to edit it'}</span><div className="tb-grp tb-end"><button type="button" className="tb-btn wide" onClick={() => openStyles()}><Palette size={16} strokeWidth={1.75} aria-hidden />Styles</button></div></div>
-    <div className="ve-canvas pt"><style dangerouslySetInnerHTML={{ __html: systemCss(sys) }} /><article className="pt-page ve-page hm-body gsys">
+    <div className={'ve-canvas pt' + (lpType ? ' lp-type' : '')}><style dangerouslySetInnerHTML={{ __html: systemCss(sys) }} /><article className="pt-page ve-page hm-body gsys">
       <header className="hm-head">
         <Editable value={home.title || home.client} tag="h1" {...t('title', 'pt-display')} placeholder={home.client} onSave={(v) => save({ content: { homeTitle: v.trim() && v.trim() !== home.client ? v.trim() : null } })} />
         <p className="mute hm-ver">Brand hub{home.version ? ` · v${home.version}` : ''}</p>
