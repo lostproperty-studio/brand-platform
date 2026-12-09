@@ -360,7 +360,8 @@ function Frame({ look, media, urls, on, onPick, empty, onSize, kids, gap, gapY, 
   const sw = look?.sw, sh = ratio ? undefined : look?.sh;
   const fixed = !!ratio || sh === 'fill' || typeof sh === 'number';
   const style: React.CSSProperties = { ...lookVars(look, sz), ...(ratio ? { aspectRatio: ratio } : {}), ...(look?.pad && look.padX === undefined && look.padY === undefined ? { padding: sz ? sz(look.pad) : look.pad } : {}),
-    ...(look?.swPct ? { width: `${look.swPct}%`, maxWidth: '100%' } : typeof sw === 'number' ? { width: sw, maxWidth: '100%' } : sw === 'hug' ? { width: 'fit-content', maxWidth: '100%' } : {}), ...(typeof sh === 'number' ? { height: sh } : sh === 'fill' ? { flex: '1 1 auto', minHeight: 80 } : {}) };
+    ...(look?.swPct ? { width: `${look.swPct}%`, maxWidth: '100%' } : typeof sw === 'number' ? { width: sw, maxWidth: '100%' } : sw === 'hug' ? { width: 'fit-content', maxWidth: '100%' } : {}), ...(typeof sh === 'number' ? { height: sh } : sh === 'fill' ? { flex: '1 1 auto', minHeight: 80 } : {}),
+    ...(look?.self === 'center' ? { marginInline: 'auto' } : look?.self === 'end' ? { marginLeft: 'auto' } : {}) };
   const has = !!look?.fill || !!m;
   const a = look?.align, auto = isAuto(look, a);
   const lay = kids ? ' holds' + (rowFlow(look) ? ' fl-r' : '') + (auto && a && (a.x || a.y) ? ` ga ga-x-${a.x || 'start'} ga-y-${a.y || 'start'}` : '') : '';

@@ -39,8 +39,10 @@ const paint = (n: RN) => (n.fills || []).filter((f) => f.visible !== false && (f
 const hasImage = (n: RN) => paint(n).some((f) => IMG.has(f.type));
 const solidOf = (n: RN) => paint(n).find((f) => f.type === 'SOLID' && f.color);
 const stroked = (n: RN) => (n.strokes || []).some((s) => s.visible !== false) && (n.strokeWeight ?? 1) > 0;
-const isText = (n: RN) => n.type === 'TEXT' && !!(n.characters || '').trim();
-const words = (n: RN) => (n.characters || '').replace(/\u2028/g, '\n').trim();
+// Icon characters from a private font (SF Symbols, icon fonts) only draw in that font: they're left out
+const PRIVATE = /[\uE000-\uF8FF]|[\uDB80-\uDBFF][\uDC00-\uDFFF]/g;
+const isText = (n: RN) => n.type === 'TEXT' && !!(n.characters || '').replace(PRIVATE, '').trim();
+const words = (n: RN) => (n.characters || '').replace(PRIVATE, '').replace(/\u2028/g, '\n').trim();
 const uid = (s: string) => s.replace(/[^a-z0-9]/gi, '').slice(-12);
 
 /** The visible things inside a node, as the eye sees them: texts, pictures, drawn shapes, filled shapes */
@@ -75,6 +77,8 @@ function classify(n: RN, page: Box): Kind {
   // A frame with its own fill or outline is a card, even when it only holds words
   const styled = !!solidOf(n) || stroked(n) || ls.some((l) => l.kind === 'shape' && bg(l));
   if (ks.length && ks.every((k) => k.type === 'TEXT' || classifyStack(k))) return styled ? 'card' : 'stack';
+  // A column made with vertical auto layout (a chip, a caption, a picture under it) stays together, in its order
+  if (!styled && n.layoutMode === 'VERTICAL' && ks.length > 1 && (imgs.length || drawn.length) && ks.every((k) => k.type === 'TEXT' || wordsOnly(k) || classify(k, page) !== 'wrapper')) return 'stack';
   // An auto layout of words with chips among them (a lozenge, a tag) stays together, the chips as frames inside it
   if (autoOf(n) && ks.some((k) => k.type === 'TEXT') && ks.every(wordsOnly)) return styled ? 'card' : 'stack';
   // A frame that only places things side by side (no fill or stroke of its own, nothing overlapping) is opened up
@@ -186,6 +190,15 @@ function textStyle(n: RN, opts: FaithfulOpts, w?: number): TextStyle {
 
 type Part = { el: ItemEl; style?: TextStyle; gap: number; size?: number; visual?: Visual };
 
+/** A frame laid out by hand (no auto layout) with pictures or drawn marks in it, big enough to be an example of the
+ *  brand in use (a poster, a page, a product card): it's shown as Figma draws it, as one picture */
+function mockup(k: RN, page: Box): boolean {
+  if (autoOf(k) || !['FRAME', 'GROUP', 'INSTANCE', 'COMPONENT'].includes(k.type)) return false;
+  const b = boxOf(k); if (!b || area(b) < area(page) * 0.02) return false;
+  const ls = leaves(k, b);
+  return ls.some((l) => l.kind === 'text') && ls.some((l) => l.kind === 'image' || l.kind === 'drawn');
+}
+
 /** The elements of a text stack or card, in order, with the space before each */
 function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0, out: Part[] = [], parent?: string, depth = 0, hug = false): Part[] {
   const push = (p: Part) => out.push(parent ? { ...p, el: { ...p.el, parent } } : p);
@@ -211,7 +224,7 @@ function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0,
     const b = boxOf(k); if (!b) return;
     const g = i === 0 ? gap0 : auto ? n.itemSpacing || 0 : Math.max(0, b.y - (prevBottom ?? b.y));
     prevBottom = b.y + b.h;
-    const kind = k.type === 'TEXT' ? 'text' : classify(k, page);
+    const kind = k.type === 'TEXT' ? 'text' : mockup(k, page) ? 'image' : classify(k, page);
     // A frame with its own look (a chip, a panel), or a row of mixed things, stays a frame, with what's in it inside
     const row = k.layoutMode === 'HORIZONTAL' && kids(k).filter(hasContent).length > 1 && !kids(k).filter(hasContent).every((x) => x.type === 'TEXT');
     if ((kind === 'card' || row) && depth < 8) { const fid = 'e' + uid(k.id); const fe = nestedFrame(k, b, fid); push({ el: fe, gap: g }); partsOf(k, page, opts, itemId, 0, out, fid, depth + 1, fe.look?.sw === 'hug'); return; }
@@ -219,7 +232,13 @@ function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0,
     if (kind === 'image' || kind === 'graphic') {
       const id = 'e' + uid(k.id);
       const graphic = kind === 'graphic';
-      push({ el: { id, kind: 'frame', look: { fill: { type: 'image', media: { path: '', w: Math.round(b.w), h: Math.round(b.h), kind: graphic ? 'graphic' : 'photo', nodeId: k.id } }, fit: graphic ? 'fit' : 'fill', ratio: ratioOf(b.w, b.h) } }, gap: g,
+      // Narrower than the frame it's in: it keeps its share of the width, placed where Figma has it
+      const nb = boxOf(n), pl = autoOf(n) ? n.paddingLeft || 0 : 0, pr = autoOf(n) ? n.paddingRight || 0 : 0;
+      const inner = nb ? { x: nb.x + pl, w: nb.w - pl - pr } : null;
+      const share = inner && inner.w > 0 ? b.w / inner.w : 1;
+      const lo = inner ? b.x - inner.x : 0, ro = inner ? inner.x + inner.w - (b.x + b.w) : 0;
+      const narrow = share < 0.95 && lo > -2 && ro > -2 ? { swPct: Math.round(share * 1000) / 10, self: Math.abs(lo - ro) < inner!.w * 0.04 ? 'center' as const : lo < ro ? 'start' as const : 'end' as const } : {};
+      push({ el: { id, kind: 'frame', look: { fill: { type: 'image', media: { path: '', w: Math.round(b.w), h: Math.round(b.h), kind: graphic ? 'graphic' : 'photo', nodeId: k.id } }, fit: graphic ? 'fit' : 'fill', ratio: ratioOf(b.w, b.h), ...narrow } }, gap: g,
         visual: { nodeId: k.id, kind: graphic ? 'graphic' : 'photo', w: Math.round(b.w), h: Math.round(b.h), share: area(b) / area(page), item: itemId } });
     }
   });
@@ -266,11 +285,16 @@ function onTwelve(ps: { kind: Kind; b: Box }[], left: number, A: number) {
   const g = (A * FIGMA_GRID.gutter) / (FIGMA_GRID.frame - 2 * FIGMA_GRID.margin), step = (A + g) / 12;
   const top = Math.min(...ps.map((p) => p.b.y));
   const rigid = (k: Kind) => k === 'image' || k === 'graphic' || k === 'card';
+  // Pieces that start within a few pixels of each other start on the same row
+  const tops: number[] = [];
+  for (const y of ps.map((p) => p.b.y).sort((a, b) => a - b)) if (!tops.length || y - tops[tops.length - 1] > 12) tops.push(y);
+  const rowTop = (y: number) => tops.reduce((t, x) => (y >= x - 12 ? x : t), tops[0]);
   return ps.map((p) => {
     const l = p.b.x - left, r = p.b.x + p.b.w - left;
     const s = Math.max(0, Math.min(11, Math.round(l / step)));
     const e = Math.max(s + 1, Math.min(12, rigid(p.kind) ? Math.round((r + g) / step) : Math.ceil((r + g) / step - 0.15)));
-    const row = Math.max(1, Math.round((p.b.y - top) / step) + 1);
+    // Rounded a little towards the top, so a gap just over half a row doesn't push content a whole row down
+    const row = Math.max(1, Math.round((rowTop(p.b.y) - top) / step - 0.1) + 1);
     const h = Math.max(1, Math.round((p.b.h + g) / step));
     return { col: s + 1, w: e - s, row, h };
   });

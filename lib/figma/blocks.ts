@@ -44,6 +44,7 @@ export type FrameLook = {
   /** Sizing, as in Figma: fill the space, hug the content, or a fixed size in pixels */
   sw?: 'fill' | 'hug' | number; sh?: 'fill' | 'hug' | number;
   /** Width as a share of the parent frame, in % (artwork brought in from Figma keeps its size relative to its card) */ swPct?: number;
+  /** Where a frame narrower than its parent sits across it */ self?: 'start' | 'center' | 'end';
   /** Auto layout on (Figma's ⇧A); off, the contents stack with the frame's spacing. Unset: on when a flow or alignment is set */ auto?: boolean;
   /** Auto layout of the frame's contents: vertical (default), horizontal, horizontal wrapping, or a grid */ flow?: 'col' | 'row' | 'wrap' | 'grid';
   /** Grid flow: the number of columns; and the space between rows (wrap and grid), in pixels */ gridCols?: number; gapY?: number;
