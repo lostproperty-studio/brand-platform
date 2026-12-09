@@ -6273,3 +6273,6 @@ body.ve-tool .gb-g12 .gb-grid { min-height: calc(var(--row) * 3 + var(--gap) * 2
 }
 /* Text isn't being typed until it's double-clicked, so it shows the normal pointer */
 @media (pointer: fine) { .ve-canvas .ed:not(:focus) { cursor: default; } }
+/* Fill and stroke sit under the frame's Style presets, as one section */
+.dp-sec.fp-sub { border-top: 0; padding-top: 2px; }
+.dp-sec.fp-sub > .dp-h { font-size: 12px; }

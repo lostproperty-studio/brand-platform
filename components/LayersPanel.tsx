@@ -2,7 +2,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, RectangleHorizontal, Columns3, Eye, EyeOff, Frame, GalleryHorizontal, Image as ImageIcon, LayoutGrid, LayoutPanelTop, MoveVertical, Rows3, Shapes, Type } from 'lucide-react';
-import { itemEls, type BlockItem, type ItemEl } from '@/lib/figma/blocks';
+import { itemEls, ownName, type BlockItem, type ItemEl } from '@/lib/figma/blocks';
 import { isAuto, kidsOf } from '@/lib/frames';
 import type { BoxAlign, FrameLook } from '@/lib/figma/blocks';
 import type { Block } from '@/lib/portal/guide';
@@ -20,9 +20,11 @@ export type MenuEntry = { label: string; keys?: string; run: () => void; off?: b
 const I = { size: 14, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
 const clip = (s: string, n = 32) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-export const elName = (e: ItemEl) => e.name || (e.kind === 'frame' ? (e.look?.fill?.type === 'image' ? (e.look.fill.media?.video ? 'Video' : 'Image') : 'Frame')
+export const elName = (e: ItemEl) => ownName(e.name) || (e.kind === 'frame' ? (e.look?.fill?.type === 'image' ? (e.look.fill.media?.video ? 'Video' : 'Image') : isAuto(e.look) ? 'Auto layout' : 'Frame')
   : e.kind === 'image' ? 'Image' : e.kind === 'icon' ? (e.icon?.name || 'Icon').replace(/-/g, ' ') : e.kind === 'spacer' ? `Spacer · ${e.size ?? 32}px` : e.kind === 'button' ? `Button · ${clip(e.text || '')}` : clip(e.text || 'Text'));
-export const itemName = (it: BlockItem, i: number) => it.name || clip(it.label || it.heading || itemEls(it).find((e) => (e.kind === 'label' || e.kind === 'heading') && e.text)?.text || '', 28) || `Frame ${i + 1}`;
+/** A frame's name: one someone gave it, else what it is (an image, an auto layout, a frame) */
+export const itemName = (it: BlockItem, _i?: number) => { const own = ownName(it.name); if (own) return own; const els = it.els || itemEls(it);
+  return els.length === 1 && els[0].kind === 'frame' && els[0].look?.fill?.type === 'image' ? (els[0].look.fill.media?.video ? 'Video' : 'Image') : isAuto(it.look, it.align) ? 'Auto layout' : 'Frame'; };
 const elIcon = (e: ItemEl) => e.kind === 'button' ? <RectangleHorizontal {...I} /> : e.kind === 'frame' ? (e.look?.fill?.type === 'image' ? <ImageIcon {...I} /> : <Frame {...I} />) : e.kind === 'image' ? <ImageIcon {...I} /> : e.kind === 'icon' ? <Shapes {...I} /> : e.kind === 'spacer' ? <MoveVertical {...I} /> : <Type {...I} />;
 /** A frame's icon, as in Figma's layers: its auto layout (stacked, side by side or a grid, drawn with its alignment),
  *  or the plain frame icon when it has none */

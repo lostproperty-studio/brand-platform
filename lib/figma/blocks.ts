@@ -72,6 +72,11 @@ export type BlockItem = { id: string; label?: string; heading?: string; body?: s
 /** Content alignment inside a box, like Figma's auto layout: x across, y down; 'between' spreads elements evenly */
 export type BoxAlign = { x?: 'start' | 'center' | 'end' | 'between'; y?: 'start' | 'center' | 'end' | 'between' };
 /** A box's elements in order, from its free list or from the fixed fields (image, label, headline, text) */
+/** Figma's automatic layer names ("Frame 1197139959", "Group 4634", "Rectangle 12") say nothing: a layer keeps only a
+ *  name someone gave it, and is otherwise called by what it is */
+const AUTO_NAME = /^(frame|group|rectangle|ellipse|vector|line|polygon|star|image|component|instance|section|union|subtract|intersect|exclude|slice|text|auto ?layout|container|layer)(\s*\d+)*$/i;
+export const ownName = (s?: string) => (s && s.trim() && !AUTO_NAME.test(s.trim()) ? s.trim() : undefined);
+
 export function itemEls(it: BlockItem): ItemEl[] {
   if (it.els) return it.els;
   return [

@@ -7,11 +7,12 @@ import { layoutLabel } from '@/components/SectionLayouts';
 import { CHAPTER, type Sel, type ToolbarFont } from '@/components/GuideDock';
 import { TypePanel } from '@/components/TypePanel';
 import { FramePanel } from '@/components/FramePanel';
+import { itemName } from '@/components/LayersPanel';
 import { kidsOf } from '@/lib/frames';
 import { ScaleSelect, SpaceCtl } from '@/components/GuideStyles';
 import type { GuideSystem, SpaceRule, TypeId } from '@/lib/guideSystem';
 import {
-  AlignEndHorizontal, AlignCenterHorizontal, AlignStartHorizontal, AlignStartVertical, AlignCenterVertical, AlignEndVertical, ArrowLeft, ArrowRight, Captions, Copy, GalleryHorizontal, ImageOff, ImagePlus,
+  AlignEndHorizontal, AlignCenterHorizontal, AlignStartHorizontal, AlignStartVertical, AlignCenterVertical, AlignEndVertical, Captions, Copy, GalleryHorizontal, ImageOff, ImagePlus,
   ImageUp, Images, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, MousePointerClick, MoveHorizontal, MoveVertical, PanelLeft, PanelRight, Plus, RectangleHorizontal, Scan, Sparkles, Square, SquareDashed,
   Trash2, UnfoldVertical, Type, Columns3, Rows3, Palette, Shapes, Ban, Video, Image as ImageIcon, type LucideIcon,
   ArrowRightToLine, TextSelect, WrapText
@@ -182,7 +183,6 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
   const gcols = b.gridCols || 6;
   const i = sel.item, it: BlockItem | undefined = i !== undefined ? items[i] : undefined;
   const setItem = (p: Partial<BlockItem>, key?: string) => set({ items: items.map((x, n) => (n === i ? { ...x, ...p } : x)) }, key);
-  const moveItem = (d: number) => { if (i === undefined) return; const l = [...items]; const [x] = l.splice(i, 1); const to = Math.max(0, Math.min(items.length - 1, i + d)); l.splice(to, 0, x); set({ items: l }); setSel({ ...sel, item: to, el: sel.el?.includes('.') ? sel.el : undefined }); };
   const el = sel.el;
   const itemElId = el?.includes('.') ? el.split('.')[1] : undefined;
   const itemElKind = itemElId ? it?.els?.find((e) => e.id === itemElId)?.kind ?? (itemElId === 'media' ? 'image' : itemElId) : undefined;
@@ -208,7 +208,7 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
   /** A frame in an auto layout or grid: its size, padding, gap and alignment */
   /** A frame: when it's selected, Figma's sections (auto layout, appearance, fill, stroke); when something inside it
    *  is selected, just how that content sits in it */
-  const frameSec = (full: boolean) => !it ? null : !full ? <Sec title={`The frame around it · ${it.name || `Frame ${i! + 1}`}`} icon={<Square {...I} />}>
+  const frameSec = (full: boolean) => !it ? null : !full ? <Sec title={`The frame around it · ${itemName(it)}`} icon={<Square {...I} />}>
     {b.variant !== 'images' ? <>
       <Row label="Align" hint="How the content sits in this frame. Double-click for space between."><AlignGrid value={it.align || b.boxAlign} set={(a) => setItem({ align: a })} label="Alignment in this frame" /></Row>
       <Row label="Gap" hint="Between the elements in this frame"><SpaceCtl sys={sys} rule="el-gap" own={it.gap ?? b.boxGap} setRule={(px) => setRule('el-gap', px)} setOwn={(px) => setItem({ gap: px }, 'gap')} label="Gap between elements" /></Row>
@@ -216,30 +216,20 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
     </> : null}
   </Sec> : <>
     {b.variant !== 'images' ? <FramePanel pageColours={pageColours} look={it.look} set={(l, key) => setItem({ look: l, ...(!it.els && (l.flow !== it.look?.flow || l.auto !== it.look?.auto) ? { els: itemEls(it), label: undefined, heading: undefined, body: undefined, media: undefined } : {}) }, key && 'look-' + key)} palette={palette} upload={() => pickImage(b.id, `ilook:${i}`)} onMake={onMake ? () => onMake(b.id, `ilook:${i}`, it.look?.ratio) : undefined} measure={measureOf(`[data-block="${b.id}"] [data-item="${i}"]`)} sizing={b.kind === 'columns' || b.kind === 'grid'} hFill={b.kind === 'grid'} hasContent
+      presets={<Seg value={it.box || b.box || (b.kind === 'carousel' ? 'fill' : 'none')} opts={FRAME_STYLES} set={(v) => setItem({ box: v === (b.box || (b.kind === 'carousel' ? 'fill' : 'none')) ? undefined : v })} label="Frame style" />}
+      grid={b.kind === 'grid' ? <><div className="tx-2 tx-lab"><span>Grid columns</span><span>Grid rows</span></div>
+        <div className="tx-2 fp-gridspan"><Step value={span} min={1} max={gcols} set={(n) => setItem({ w: n }, 'w')} label="Columns spanned on the grid" suffix={` / ${gcols}`} /><Step value={it.h || 2} min={1} max={12} set={(n) => setItem({ h: n }, 'h')} label="Rows spanned on the grid" /></div></> : undefined}
       layout={{ align: it.align || b.boxAlign, setAlign: (a) => setItem({ align: a }), gap: it.gap ?? b.boxGap, gapRule: sys.space['el-gap'], setGap: (n) => setItem({ gap: n }, 'gap'), padRule: framed ? sys.space['box-pad'] : 0,
         alignGrid: <AlignGrid value={it.align || b.boxAlign} set={(a) => setItem({ align: a })} label="Alignment in this frame" /> }} /> : null}
-    <Sec title="Arrange">
-    {b.variant !== 'images' ? <Row label="Style" hint="This frame's own style. Same as the set unless you change it."><Seg value={it.box || b.box || (b.kind === 'carousel' ? 'fill' : 'none')} opts={FRAME_STYLES} set={(v) => setItem({ box: v === (b.box || (b.kind === 'carousel' ? 'fill' : 'none')) ? undefined : v })} label="Frame style" /></Row> : null}
-    {full && b.kind === 'grid' ? <Row label="Width" hint="Columns this frame spans, or drag its edge"><Step value={span} min={1} max={b.kind === 'grid' ? gcols : cols} set={(n) => setItem({ w: n }, 'w')} label="Columns spanned" suffix={` / ${b.kind === 'grid' ? gcols : cols}`} /><button type="button" className={'dp-pill' + (span === (b.kind === 'grid' ? gcols : cols) ? ' on' : '')} onClick={() => setItem({ w: b.kind === 'grid' ? gcols : cols })}>Fill</button></Row> : null}
-    {full && b.kind === 'grid' ? <Row label="Height" hint="Rows this frame spans, or drag its bottom edge"><Step value={it.h || 2} min={1} max={8} set={(n) => setItem({ h: n }, 'h')} label="Rows spanned" /></Row> : null}
-      {onAddToBox && b.variant !== 'images' ? <Row label="Add" hint="Add inside this frame"><div className="dp-addrow">{([['text', 'Text', Type], ['button', 'Button', RectangleHorizontal], ['spacer', 'Spacer', UnfoldVertical]] as const).map(([w, l, Ic]) => <button type="button" key={w} onClick={() => onAddToBox(b.id, i!, w)} aria-label={`Add ${l.toLowerCase()} to this frame`} data-tip={l}><Ic {...I} /></button>)}<button type="button" onClick={() => nest(false)} aria-label="Add a frame inside this frame" data-tip="Frame F"><Square {...I} /></button><button type="button" onClick={() => nest(true)} aria-label="Add an image frame" data-tip="Image ⇧⌘K"><ImagePlus {...I} /></button><button type="button" onClick={() => onIcon?.(b.id, i!)} aria-label="Add an icon" data-tip="Icon"><Shapes {...I} /></button></div></Row> : null}
-      <Row label="Order" hint="⌘[ and ⌘]"><div className="dp-btns"><button type="button" onClick={() => moveItem(-1)} disabled={i === 0} aria-label="Move earlier" data-tip="Earlier ⌘["><ArrowLeft {...I} /></button><button type="button" onClick={() => moveItem(1)} disabled={i === items.length - 1} aria-label="Move later" data-tip="Later ⌘]"><ArrowRight {...I} /></button></div></Row>
+    <section className="dp-sec" aria-label="Frame actions">
       <div className="dp-foot">
         <button type="button" className="dp-act" onClick={() => { set({ items: [...items.slice(0, i! + 1), { ...it, id: iid() }, ...items.slice(i! + 1)] }); setSel({ block: b.id, item: i! + 1 }); }}><Copy {...I} />Duplicate <kbd>⌘D</kbd></button>
         <button type="button" className="dp-act danger" onClick={onDelete}><Trash2 {...I} />Delete <kbd>⌫</kbd></button>
       </div>
-    </Sec>
+    </section>
   </>;
 
-  /** A frame inside the selected frame; an image one opens the file picker */
-  const nest = (image: boolean) => {
-    if (!it || i === undefined) return;
-    const els = (it.els || itemEls(it)).slice(); const id = 'e-' + Math.random().toString(36).slice(2, 8);
-    const ne: ItemEl = { id, kind: 'frame', look: image ? { ratio: '4:3' } : { ratio: '16:9', fill: { type: 'colour', colour: '#EEEEEE' } } };
-    set({ items: items.map((x, n) => (n === i ? { ...x, els: [...els, ne], label: undefined, heading: undefined, body: undefined, media: undefined } : x)) });
-    setSel({ block: b.id, item: i, el: `${it.id}.${id}` });
-    if (image) pickImage(b.id, `look:${i}:${id}`);
-  };
+
   const frameEl = it && itemElId ? it.els?.find((e) => e.id === itemElId && (e.kind === 'frame' || (e.kind === 'image' && !!e.look))) : undefined;
 
   // ---------- the selection decides the panel
@@ -359,7 +349,7 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
     {frameSec(false)}
   </aside>;
 
-  if (it) return <aside className="dp" aria-label="Design panel" onMouseDown={keep}><Head title="Frame" sub={`${it.name || `Frame ${i! + 1}`} · ${i! + 1} of ${items.length}`} /><PosSec {...itemPos()} />{frameSec(true)}</aside>;
+  if (it) return <aside className="dp" aria-label="Design panel" onMouseDown={keep}><Head title="Frame" sub={`${itemName(it)} · ${i! + 1} of ${items.length}`} /><PosSec {...itemPos()} />{frameSec(true)}</aside>;
 
   // The whole section
   return (

@@ -504,7 +504,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     return b;
   };
   // ---------- placing with the adding bar: pick a tool, the cursor becomes a cross, click where it goes
-  type Spot = { mode: 'line' | 'box'; block?: string; item?: number; index?: number; part?: number; parts?: string[]; label: string; line: { top: number; left: number; width: number; height: number } };
+  type Spot = { mode: 'line' | 'box'; block?: string; item?: number; index?: number; /** the frame inside the frame it goes into */ parent?: string; part?: number; parts?: string[]; label: string; line: { top: number; left: number; width: number; height: number } };
   const [picker, setPicker] = useState<{ at: number } | { convert: string } | null>(null);
   const [tool, setTool] = useState<AddWhat | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
@@ -516,11 +516,22 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     const blockEl = t.closest('[data-block]') as HTMLElement | null;
     const box = t.closest('[data-item]') as HTMLElement | null;
     if (box && blockEl && tool !== 'box' && tool !== 'swatch') {
-      const r = box.getBoundingClientRect();
-      const els = [...box.querySelectorAll('[data-el]')].filter((x) => x.closest('[data-item]') === box) as HTMLElement[];
+      // Into the innermost frame under the pointer, at any depth, between what's directly in it
+      const frEl = t.closest('.gi-frame-el') as HTMLElement | null; const fr = frEl && frEl.closest('[data-item]') === box ? frEl : null;
+      const holder = (x: HTMLElement) => { const f = x.parentElement?.closest('.gi-frame-el') as HTMLElement | null; return f && f.closest('[data-item]') === box ? f : null; };
+      const r = (fr || box).getBoundingClientRect();
+      const els = [...box.querySelectorAll('[data-el]')].filter((x) => x.closest('[data-item]') === box && holder(x as HTMLElement) === fr) as HTMLElement[];
+      // A horizontal frame takes things left to right: the mark is upright, between what's in it
+      const row = !!els[0]?.parentElement && getComputedStyle(els[0].parentElement).flexDirection.startsWith('row');
+      if (row) {
+        const index = els.filter((x) => { const q = x.getBoundingClientRect(); return q.left + q.width / 2 < e.clientX; }).length;
+        const x = index === 0 ? els[0].getBoundingClientRect().left - 3 : els[index - 1].getBoundingClientRect().right + 3;
+        return { mode: 'line', block: blockEl.dataset.block, item: Number(box.dataset.item), index, parent: fr?.dataset.el, label: `${WHAT[tool]} here`, line: { top: r.top + 4, left: x - 1, width: 2, height: r.height - 8 } };
+      }
       const index = els.filter((x) => { const q = x.getBoundingClientRect(); return q.top + q.height / 2 < e.clientY; }).length;
       const y = !els.length ? r.top + r.height / 2 : index === 0 ? els[0].getBoundingClientRect().top - 6 : els[index - 1].getBoundingClientRect().bottom + 6;
-      return { mode: 'line', block: blockEl.dataset.block, item: Number(box.dataset.item), index, label: `${WHAT[tool]} here`, line: { top: y - 1, left: r.left + 16, width: r.width - 32, height: 2 } };
+      const inset = fr ? 4 : 16;
+      return { mode: 'line', block: blockEl.dataset.block, item: Number(box.dataset.item), index, parent: fr?.dataset.el, label: `${WHAT[tool]} here`, line: { top: y - 1, left: r.left + inset, width: r.width - inset * 2, height: 2 } };
     }
     // Text anywhere in a section (not inside a box): it lands between the section's parts, on its grid
     if (!box && blockEl && (tool === 'text' || tool === 'headline' || tool === 'label' || tool === 'button')) {
@@ -757,7 +768,12 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
     // Figma's way: a frame (F) or an image dropped into a frame becomes a frame inside it; an image is a frame filled with it
     const kind: ItemEl['kind'] = what === 'headline' ? 'heading' : what === 'text' ? 'text' : what === 'label' ? 'label' : what === 'spacer' ? 'spacer' : what === 'button' ? 'button' : 'frame';
     const ne: ItemEl = kind === 'button' ? { id: 'e-' + uid(), kind, text: 'Find out more', variant: 'primary' } : { id: 'e-' + uid(), kind, ...(kind === 'frame' ? { look: what === 'image' ? { ratio: '4:3' } : { ratio: '16:9', fill: { type: 'colour' as const, colour: '#EEEEEE' } } } : kind === 'spacer' ? { size: 32 } : { text: kind === 'heading' ? 'Headline' : kind === 'label' ? 'Label' : 'Write something…' }) };
-    els.splice(Math.min(sp.index ?? els.length, els.length), 0, ne);
+    // Before the index-th thing directly in its frame (or the item), else after everything in that frame
+    const sibs = kidsOf(els, sp.parent && els.some((x) => x.id === sp.parent) ? sp.parent : undefined);
+    if (sp.parent && els.some((x) => x.id === sp.parent)) ne.parent = sp.parent;
+    const before = sibs[sp.index ?? sibs.length];
+    const at = before ? els.indexOf(before) : ne.parent ? Math.max(...subtree(els, ne.parent).map((x) => els.findIndex((y) => y.id === x))) + 1 : els.length;
+    els.splice(at, 0, ne);
     editBlock(b.id, { items: items.map((x, n) => (n === sp.item ? { ...x, els, label: undefined, heading: undefined, body: undefined, media: undefined } : x)), styles });
     if (kind === 'frame') { setSel({ block: b.id, item: sp.item, el: `${it.id}.${ne.id}` }); if (what === 'image') pickImage(b.id, `look:${sp.item}:${ne.id}`); }
     else if (kind === 'spacer') setSel({ block: b.id, item: sp.item, el: `${it.id}.${ne.id}` });

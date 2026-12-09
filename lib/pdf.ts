@@ -4,7 +4,7 @@
 // the guide (the master); the studio designs the deck here: a grid, a hang line the section's body hangs from (its
 // header sits above it), type styles at slide sizes, colours, backgrounds, logos, and formatting changes to any
 // section, frame, text or image. Those changes are kept in the PDF's own settings and never touch the guide.
-import { itemEls, type Block, type BlockItem, type BlockMedia, type FrameLook, type TextStyle } from '@/lib/figma/blocks';
+import { itemEls, ownName, type Block, type BlockItem, type BlockMedia, type FrameLook, type TextStyle } from '@/lib/figma/blocks';
 import type { GuideSystem, SpaceRule, TypeId } from '@/lib/guideSystem';
 
 export const SLIDE_W = 1920, SLIDE_H = 1080;
@@ -402,7 +402,7 @@ const clean = (ov: BlockOv): BlockOv => {
 export function ovEntries(ov: BlockOv | undefined, master: Block): OvEntry[] {
   if (!ov) return [];
   const out: OvEntry[] = [];
-  const itemName = (id: string) => { const i = (master.items || []).findIndex((x) => x.id === id); const it = master.items?.[i]; return `Frame ${i + 1}${it?.name ? ` (${it.name})` : ''}`; };
+  const itemName = (id: string) => { const i = (master.items || []).findIndex((x) => x.id === id); const it = master.items?.[i]; return `Frame ${i + 1}${ownName(it?.name) ? ` (${ownName(it?.name)})` : ''}`; };
   const textName = (k: string) => { if (k.includes('.')) { const [iid, f] = k.split('.'); const it = master.items?.find((x) => x.id === iid); const e = it?.els?.find((x) => x.id === f); return `${itemName(iid)} · ${FIELD[e?.kind || f] || (e?.kind ? e.kind[0].toUpperCase() + e.kind.slice(1) : 'Text')}`; } return k.startsWith('x-') ? 'Added text' : FIELD[k] || k; };
   // Changes the guide's section can no longer take (a layout it can't become, texts it no longer has) are left out: they're ignored when it's drawn
   const texts = new Set(textKeys(master));
@@ -419,7 +419,7 @@ export function ovEntries(ov: BlockOv | undefined, master: Block): OvEntry[] {
     for (const f of io.hide || []) out.push({ id: `it:${id}:hide:${f}`, group: g, label: `${FIELD[f] || f} left out of the PDF`, scope: { item: id, text: `${id}.${f}` }, drop: dropItem((i) => ({ ...i, hide: (i.hide || []).filter((x) => x !== f) })) });
     for (const [eid, eo] of Object.entries(io.els || {})) {
       const e = master.items?.find((x) => x.id === id)?.els?.find((x) => x.id === eid); if (!e) continue;
-      const nm = e.name || (e.kind === 'frame' ? 'Frame inside' : e.kind[0].toUpperCase() + e.kind.slice(1));
+      const nm = ownName(e.name) || (e.kind === 'frame' ? 'Frame inside' : e.kind[0].toUpperCase() + e.kind.slice(1));
       for (const k of Object.keys(eo)) out.push({ id: `el:${id}:${eid}:${k}`, group: g, label: `${nm}: ${k === 'hidden' ? 'left out of the PDF' : k === 'look' ? 'fill, stroke and shape' : k}`, scope: { item: id, el: `${id}.${eid}` },
         drop: dropItem((i) => ({ ...i, els: { ...(i.els || {}), [eid]: strip((i.els || {})[eid] || {}, k) } })) });
     }
