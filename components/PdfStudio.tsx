@@ -17,6 +17,8 @@ import { LayersPanel, type MenuEntry } from '@/components/LayersPanel';
 import { isAuto } from '@/lib/frames';
 import { FillPicker } from '@/components/FillPicker';
 import type { FrameLook } from '@/lib/figma/blocks';
+import { download, fileName, slidesDeck, slidesPdf } from '@/components/pdf/exportDeck';
+import { slidesPlugin } from '@/lib/figmaDeck';
 import '@/components/pdf/pdf.css';
 
 type Colour = { name: string; hex: string };
@@ -205,19 +207,40 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     setAdded((a) => ({ ...a, [j.path]: j.url })); setMsg(''); return j.path as string;
   }
 
-  async function exportPdf() {
-    setPrinting(true); setMsg('Getting the slides ready…');
-    // Wait for the print copy to render, its pictures to load and the fonts to be ready
-    await new Promise((r) => setTimeout(r, 150));
-    await document.fonts?.ready;
-    const imgs = [...document.querySelectorAll<HTMLImageElement>('.pd2-print img')];
-    await Promise.all(imgs.map((im) => { im.loading = 'eager'; return im.complete ? null : new Promise((r) => { im.onload = im.onerror = r; setTimeout(r, 8000); }); }));
-    await new Promise((r) => setTimeout(r, 300));
-    const was = document.title; document.title = `${client} brand guidelines`;
-    setMsg('');
-    window.print();
-    document.title = was; setPrinting(false);
+  // Export: the slides drawn full size off screen, then made into a PDF, or a deck for the Figma plug-in
+  const printRef = useRef<HTMLDivElement>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  useEffect(() => {
+    if (!exportOpen) return;
+    const off = (e: MouseEvent) => { if (!(e.target as Element).closest?.('.pd2-exp')) setExportOpen(false); };
+    document.addEventListener('mousedown', off); return () => document.removeEventListener('mousedown', off);
+  }, [exportOpen]);
+  async function exportAs(kind: 'pdf' | 'figma') {
+    setExportOpen(false); setPrinting(true); setMsg('Getting the slides ready…');
+    try {
+      // Wait for the copy to render, its pictures to load and the fonts to be ready
+      await new Promise((r) => setTimeout(r, 150));
+      await document.fonts?.ready;
+      const imgs = [...(printRef.current?.querySelectorAll<HTMLImageElement>('img') || [])];
+      await Promise.all(imgs.map((im) => { im.loading = 'eager'; return im.complete ? null : new Promise((r) => { im.onload = im.onerror = r; setTimeout(r, 8000); }); }));
+      await new Promise((r) => setTimeout(r, 300));
+      const els = [...(printRef.current?.querySelectorAll<HTMLElement>(':scope > .pd2-page > .pd2-page-in > .pd2-s') || [])];
+      const name = fileName(`${client} brand guidelines`);
+      if (kind === 'pdf') {
+        const pdf = await slidesPdf(els, `${client} brand guidelines`, (n, of) => setMsg(`Slide ${n} of ${of}…`));
+        download(pdf, name + '.pdf', 'application/pdf');
+      } else {
+        const deck = await slidesDeck(els.map((el, i) => ({ el, name: slideName(included[i]) })), latest.current, `${client} brand guidelines`, (n, of) => setMsg(`Picture ${n} of ${of}…`));
+        download(JSON.stringify(deck), name + ' (Figma).json', 'application/json');
+      }
+      setMsg('');
+    } catch (e) {
+      console.error(e);
+      setMsg(kind === 'pdf' ? 'The PDF couldn’t be made. Try again.' : 'The Figma file couldn’t be made. Try again.');
+    }
+    setPrinting(false);
   }
+  const slideName = (s: SlideInfo) => `${String(s.page).padStart(2, '0')} ${s.kind === 'title' ? 'Title' : s.label}`;
 
   // Pictures to choose from: this slide's chapter first, then the rest of the guide, then this session's uploads
   const pics = useMemo(() => {
@@ -943,7 +966,14 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       <button type="button" className="pd2-tog" onClick={() => step('undo')} disabled={!past.current.length} aria-label="Undo" title="Undo ⌘Z"><Undo2 {...I} /></button>
       <button type="button" className="pd2-tog" onClick={() => step('redo')} disabled={!future.current.length} aria-label="Redo" title="Redo ⇧⌘Z"><Redo2 {...I} /></button>
       <button type="button" className="pd2-tog" aria-pressed={keysOpen} onClick={() => setKeysOpen((o) => !o)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts ?"><Keyboard {...I} /></button>
-      <button type="button" className="btn solid" onClick={exportPdf} disabled={printing}>{printing ? <Loader2 {...I} className="spin" /> : <Download {...I} />}Export PDF</button>
+      <div className="pd2-exp">
+        <button type="button" className="btn solid" onClick={() => setExportOpen((o) => !o)} disabled={printing} aria-haspopup="menu" aria-expanded={exportOpen}>{printing ? <Loader2 {...I} className="spin" /> : <Download {...I} />}Export<ChevronDown {...I} /></button>
+        {exportOpen ? <div className="pd2-exp-m" role="menu" onKeyDown={(e) => { if (e.key === 'Escape') setExportOpen(false); }}>
+          <button type="button" role="menuitem" autoFocus onClick={() => exportAs('pdf')}>PDF</button>
+          <button type="button" role="menuitem" onClick={() => exportAs('figma')}>Figma</button>
+          <button type="button" role="menuitem" className="pd2-exp-s" onClick={() => { setExportOpen(false); download(slidesPlugin(), 'Slides from Lost Property.zip', 'application/zip'); }}>Figma plug-in</button>
+        </div> : null}
+      </div>
     </div>
     {keysOpen ? <div className="pd3-keys" role="dialog" aria-label="Keyboard shortcuts"><p className="dp-h">Keyboard shortcuts<button type="button" className="pd2-reset" onClick={() => setKeysOpen(false)} aria-label="Close">×</button></p><dl>{keysList.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl></div> : null}
     <div className="pd2-ui">
@@ -989,7 +1019,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         <div id="pd2-panel" role="tabpanel" aria-labelledby={`pd2-tab-${tab}`}>{tab === 'doc' ? docTab : curAdd ? addPanel : fixPanel ? fixPanel : cur.kind === 'section' && dsel ? designTab : slideTab}</div>
       </aside>
     </div>
-    {printing ? <div className="pd2-print" aria-hidden>{included.map((s) => <div key={s.id} className="pd2-page"><div className="pd2-page-in"><Slide s={s} ctx={ctx} /></div></div>)}</div> : null}
+    {printing ? <div className="pd2-print" ref={printRef} aria-hidden>{included.map((s) => <div key={s.id} className="pd2-page"><div className="pd2-page-in"><Slide s={s} ctx={ctx} /></div></div>)}</div> : null}
   </div>;
 }
 
