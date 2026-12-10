@@ -9,7 +9,7 @@ Canva only lets **private apps** run on Enterprise teams. A private app also has
 1. Install the Canva CLI (`npm i -g @canva/cli`) and run `canva apps create`. This gives you Canva's build setup.
 2. Replace the new app's `src/` with this folder's `src/`, and its `canva-app.json` with this one.
 3. Bring in `components/panel/` from this repository. Either copy it next to `src/`, or point the build at it and fix the import paths in `src/app.tsx`. The bundler must also resolve `react` to the app's own copy.
-4. Set `CANVA_BACKEND_HOST` to the platform's address, e.g. `https://staging.platform.lostproperty.studio`. Canva's starter build makes this available as `BACKEND_HOST`.
+4. Set `CANVA_BACKEND_HOST` to the platform's address, e.g. `https://platform.lostproperty.studio`. Canva's starter build makes this available as `BACKEND_HOST`.
 5. `npm run build` gives you `dist/app.js`. That's the file you upload.
 
 `npm run typecheck` in this folder checks the code against Canva's SDK.

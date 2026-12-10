@@ -4,6 +4,7 @@ import { ProjectTabs } from '@/components/ProjectTabs';
 import { PublishControl, type PublishState } from '@/components/PublishControl';
 import { byArea, changeFeed } from '@/lib/projects/changes';
 import { ConnectorSettings } from '@/components/ConnectorSettings';
+import { PluginsSwitch } from '@/components/PluginsSwitch';
 import { readConnector } from '@/lib/mcp/kit';
 import { guideTodos } from '@/lib/mcp/gaps';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
@@ -252,6 +253,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     const snap = await buildSnapshot(id).catch(() => null);
     const { fonts } = await readFonts(id);
     const packages = await resolvePackages({ files, content: p.content, colours: snap?.colours || [], fonts, preview: true, v2: await portalV2Studio(id), hasLogo: files.some((f) => /^assets\/logo\/.+\.svg$/i.test(f.path)) });
+    const pluginStage = (await projectStages(id)).plugins;
     const logo = pickLogo(files).main;
     const logoUrl = logo ? (await signOne('kits', logo.storage_path!, 3600)).data?.signedUrl ?? null : null;
     // The design profile gets its own copies of the colours: the roles are the same objects as the palette passed to
@@ -260,6 +262,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     body = <div className="ss rs-ss">
       <section id="apps" className="ss-sec"><h2 className="ss-label">Apps and tools</h2><ToolManager projectId={id} slug={p.slug} /></section>
       <section id="downloads" className="ss-sec"><h2 className="ss-label">Downloads</h2><ResourceManager designProfile={<DesignProfile projectId={id} slug={p.slug} initial={readProfile(p.content)} chapters={(normaliseGuide((p.content as { guide?: Guide } | null)?.guide)?.chapters || []).filter((c) => !c.removed).length} colours={structuredClone(snap?.colours || [])} roles={structuredClone(dsRoles(snap?.colours || []))} fonts={fonts.map((f) => ({ role: f.role, name: f.name }))} fontCss={fontFaceCss(fonts, await signFontUrls(fonts))} />} projectId={id} slug={p.slug} client={p.client} roles={dsRoles(snap?.colours || [])} packages={packages} colours={snap?.colours || []} logoUrl={logoUrl} guideRev={((p.content as { guide?: { _rev?: number } } | null)?.guide?._rev) || 0} ai={{ 'design-system': packageSettings(p.content)['design-system'] || {}, skills: packageSettings(p.content).skills || {} }} /></section>
+        <section id="plugins" className="ss-sec"><h2 className="ss-label">Plug-ins</h2><PluginsSwitch projectId={id} on={pluginStage === 'live' || pluginStage === 'beta'} /></section>
         <section id="github" className="ss-sec"><h2 className="ss-label">GitHub</h2><GithubPanel projectId={id} repo={p.repo_full_name} sync={(content as { kitSync?: never }).kitSync} shared={!!(content as { repoShared?: boolean }).repoShared} /></section>
     </div>;
   }

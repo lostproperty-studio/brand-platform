@@ -1,5 +1,4 @@
 import { appOrigin } from '@/lib/origin';
-import { portalV2 } from '@/lib/portalVersion';
 import { projectStages, canSee, stageBadge } from '@/lib/features';
 import { PLUGINS, readPanel } from '@/lib/plugins/catalog';
 import { configured, connections, googleAddonUrl, secretOf, visibleSettings } from '@/lib/plugins/server';
@@ -11,7 +10,6 @@ import type { PluginView } from '@/components/portal/Plugins';
 // What a portal page shows of the plug-ins: the apps (Resources → Plug-ins, with the brand panel) or storage
 // (Settings → Storage). Behind the 'plugins' release stage. Clients see what's ready; the studio sees what's coming.
 export async function pluginViews(p: { projectId: string; slug: string; content: unknown; preview: boolean; staff: boolean }, group: 'apps' | 'storage') {
-  if (!portalV2()) return null;
   const stage = (await projectStages(p.projectId)).plugins;
   if (!canSee(stage, p.preview)) return null;
   const origin = await appOrigin();

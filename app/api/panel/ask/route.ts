@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { portalV2 } from '@/lib/portalVersion';
 import { buildSnapshot, publishedSnapshot } from '@/lib/projects/snapshot';
 import { brandSystemPrompt, logUsage, NoClientKey, portalAnthropic } from '@/lib/ai/project';
 import { readPanel } from '@/lib/plugins/catalog';
@@ -13,7 +12,6 @@ const Body = z.object({ messages: z.array(z.object({ role: z.enum(['user', 'assi
 
 // Ask, inside the panel: short answers from the guidelines, on the client's own AI key, as in the portal
 export async function POST(req: Request) {
-  if (!portalV2()) return new Response('Not found', { status: 404 });
   const cors = panelCors(req);
   const who = await panelCaller(req);
   if (!who) return new Response('Sign in again', { status: 401, headers: cors });

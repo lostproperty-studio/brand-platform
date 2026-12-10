@@ -1,6 +1,5 @@
 import { redirect } from 'next/navigation';
 import { currentUser } from '@/lib/supabase/server';
-import { portalV2 } from '@/lib/portalVersion';
 import { brandsFor, readLink } from '@/lib/plugins/panelLink';
 import { HOST_NAME } from '@/lib/plugins/catalog';
 import { LinkApprove } from './LinkApprove';
@@ -10,7 +9,6 @@ export const metadata = { title: 'Sign in to the brand panel · Lost Property' }
 // Where the panel sends people to sign in: check the code matches, choose the brand, done
 export default async function PanelLink({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  if (!portalV2()) redirect('/');
   const link = await readLink(code);
   const user = await currentUser();
   if (!user) redirect(link?.hint ? `/login/${encodeURIComponent(link.hint)}?next=${encodeURIComponent(`/panel/link/${code}`)}` : `/login?next=${encodeURIComponent(`/panel/link/${code}`)}`);

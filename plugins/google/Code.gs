@@ -6,7 +6,7 @@
  * PLATFORM is the brand platform's address. BRAND (optional) is a client's portal address, e.g. "tileyard", for a
  * copy published privately for one client: it chooses their brand at sign-in.
  */
-var PLATFORM = 'https://staging.platform.lostproperty.studio';
+var PLATFORM = 'https://platform.lostproperty.studio';
 var BRAND = '';
 
 function onOpen(e) {

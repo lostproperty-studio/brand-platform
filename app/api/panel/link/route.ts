@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { allow, clientIp } from '@/lib/rateLimit';
-import { portalV2 } from '@/lib/portalVersion';
 import { appOrigin } from '@/lib/origin';
 import { createLink, LINK_HOSTS } from '@/lib/plugins/panelLink';
 import { panelCors } from '@/lib/plugins/panelAuth';
@@ -8,7 +7,6 @@ import type { PanelHost } from '@/lib/plugins/catalog';
 
 // A panel starts signing in: it gets a short code to show, the page to open, and a secret to ask with
 export async function POST(req: Request) {
-  if (!portalV2()) return new Response('Not found', { status: 404 });
   const cors = panelCors(req);
   const b = await req.json().catch(() => ({})) as { host?: string; hint?: string };
   if (!LINK_HOSTS.includes(b.host as PanelHost)) return new Response('Bad request', { status: 400, headers: cors });
