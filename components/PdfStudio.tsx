@@ -18,7 +18,6 @@ import { isAuto } from '@/lib/frames';
 import { FillPicker } from '@/components/FillPicker';
 import type { BlockMedia, FrameLook } from '@/lib/figma/blocks';
 import { download, fileName, slidesDeck, slidesPdf } from '@/components/pdf/exportDeck';
-import { slidesPlugin } from '@/lib/figmaDeck';
 import '@/components/pdf/pdf.css';
 
 type Colour = { name: string; hex: string };
@@ -254,7 +253,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     setAdded((a) => ({ ...a, [j.path]: j.url })); setMsg(''); return j.path as string;
   }
 
-  // Export: the slides drawn full size off screen, then made into a PDF, or a deck for the Figma plug-in
+  // Export: the slides drawn full size off screen, then made into a PDF, or the slides for Claude to build in Figma
   const printRef = useRef<HTMLDivElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
   useEffect(() => {
@@ -278,7 +277,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         download(pdf, name + '.pdf', 'application/pdf');
       } else {
         const deck = await slidesDeck(els.map((el, i) => ({ el, name: slideName(included[i]) })), latest.current, `${client} brand guidelines`, (n, of) => setMsg(`Picture ${n} of ${of}…`));
-        download(JSON.stringify(deck), name + ' (Figma).json', 'application/json');
+        download(JSON.stringify(deck), name + ' – for Figma.json', 'application/json');
       }
       setMsg('');
     } catch (e) {
@@ -1029,8 +1028,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         <button type="button" className="btn solid" onClick={() => setExportOpen((o) => !o)} disabled={printing} aria-haspopup="menu" aria-expanded={exportOpen}>{printing ? <Loader2 {...I} className="spin" /> : <Download {...I} />}Export<ChevronDown {...I} /></button>
         {exportOpen ? <div className="pd2-exp-m" role="menu" onKeyDown={(e) => { if (e.key === 'Escape') setExportOpen(false); }}>
           <button type="button" role="menuitem" autoFocus onClick={() => exportAs('pdf')}>PDF</button>
-          <button type="button" role="menuitem" onClick={() => exportAs('figma')}>Figma</button>
-          <button type="button" role="menuitem" className="pd2-exp-s" onClick={() => { setExportOpen(false); download(slidesPlugin(), 'Slides from Lost Property.zip', 'application/zip'); }}>Figma plug-in</button>
+          <button type="button" role="menuitem" onClick={() => exportAs('figma')}>For Figma (via Claude)</button>
         </div> : null}
       </div>
     </div>
