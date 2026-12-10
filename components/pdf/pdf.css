@@ -397,3 +397,7 @@ body.pd3-dragging, body.pd3-dragging * { cursor: grabbing !important; user-selec
 .pd3-dropok { box-shadow: 0 0 0 2px var(--sel) !important; }
 .pd3-rm { margin-top: 8px; }
 .pd2-lyr .ly + .ly { margin-top: 6px; }
+/* Allow overrides: a section's words typed over on the slide, and the words and picture controls in the panel */
+.pd3-typing { outline: 2px solid var(--sel, #0d99ff); outline-offset: 2px; cursor: text; user-select: text; -webkit-user-select: text; }
+.pd3-words { padding: 8px 12px 0; }
+.pd3-words .btn { width: 100%; justify-content: center; margin-bottom: 8px; }

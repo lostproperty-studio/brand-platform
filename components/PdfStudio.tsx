@@ -5,7 +5,7 @@ import type { Block, Guide } from '@/lib/portal/guide';
 import { defaultSystem, type GuideSystem, type SpaceRule } from '@/lib/guideSystem';
 import { groupOf, groupTexts, itemEls, textPart, ungroupTexts } from '@/lib/figma/blocks';
 import {
-  SLIDE_H, SLIDE_W, STYLE_IDS, STYLE_USE, areaBox, gradientCss, inkOn, blockImages, cellAt, headerParts, canBecome, defaultStyles, diffBlock, logoFor, mergeBlock, ovEntries, readPdf, resolveStyles, slideSpec, toV2, slideSysCss, tidyOv, visibleBlock,
+  SLIDE_H, SLIDE_W, STYLE_IDS, STYLE_USE, areaBox, gradientCss, inkOn, blockImages, cellAt, headerParts, canBecome, defaultStyles, diffBlock, masterText, ownChanges, logoFor, mergeBlock, ovEntries, readPdf, resolveStyles, slideSpec, toV2, slideSysCss, tidyOv, visibleBlock,
   type Area, type BlockOv, type Fit, type HeadLayout, type Pos, type KitLogo, type Look, type LogoPlace, type PdfCase, type PdfSettings, type PdfStyle, type SlideAdd, type SlideOverrides, type StyleId, type VAlign
 } from '@/lib/pdf';
 import { Slide, SlideBox, type SlideCtx, type SlideInfo } from '@/components/pdf/Slide';
@@ -16,7 +16,7 @@ import { editorOwnsUndo } from '@/lib/editorUndo';
 import { LayersPanel, type MenuEntry } from '@/components/LayersPanel';
 import { isAuto } from '@/lib/frames';
 import { FillPicker } from '@/components/FillPicker';
-import type { FrameLook } from '@/lib/figma/blocks';
+import type { BlockMedia, FrameLook } from '@/lib/figma/blocks';
 import { download, fileName, slidesDeck, slidesPdf } from '@/components/pdf/exportDeck';
 import { slidesPlugin } from '@/lib/figmaDeck';
 import '@/components/pdf/pdf.css';
@@ -148,8 +148,55 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     if (patch.kind && patch.kind !== shown.kind && !canBecome(master, patch.kind)) { setMsg('That layout rearranges the words and pictures, so it can only be changed in Guidelines.'); return; }
     const latestOv = latest.current.slides[cur.id]?.block;
     const now = visibleBlock(mergeBlock(master, latestOv));
-    setBlockOv(diffBlock(master, { ...now, ...patch }, latestOv));
+    const next = { ...now, ...patch };
+    // With Allow overrides, changed words and pictures are the slide's own; otherwise only layout and formatting are kept
+    setBlockOv({ ...(diffBlock(master, next, latestOv) || {}), ...(overrides ? ownChanges(master, now, next, latestOv) : {}) });
   };
+  /** The section with one of its texts changed */
+  const withText = (b: Block, key: string, v: string): Partial<Block> => {
+    if (key === 'eyebrow' || key === 'heading' || key === 'body') return { [key]: v } as Partial<Block>;
+    if (key.startsWith('x-')) return { extras: (b.extras || []).map((x) => ('x-' + x.id === key ? { ...x, text: v } : x)) };
+    const [iid, f] = key.split('.');
+    return { items: (b.items || []).map((it) => (it.id !== iid ? it : it.els ? { ...it, els: it.els.map((e) => (e.id === f ? { ...e, text: v } : e)) } : { ...it, [f]: v })) };
+  };
+  const setWords = (key: string, v: string) => { if (!shown || !master) return; editBlock(shown.id, withText(shown, key, v.trim() ? v : masterText(master, key) || '')); };
+  /** The selected picture replaced by another (an upload or an asset), on this slide only */
+  const swapSel = (path: string, at: Sel | null = dsel) => {
+    if (!shown || !at?.el) return false;
+    const el = at.el, items = shown.items || [];
+    const pic = (m?: BlockMedia) => (m ? { ...m, path } : m);
+    if (el.startsWith('img:')) { const k = Number(el.slice(4)); editBlock(shown.id, { media: (shown.media || []).map((m, n) => (n === k ? pic(m)! : m)) }); return true; }
+    if (el.startsWith('itemimg:')) { const i = Number(el.slice(8)); editBlock(shown.id, { items: items.map((it, n) => (n === i ? { ...it, media: pic(it.media) } : it)) }); return true; }
+    if (el.includes('.') && at.item !== undefined) {
+      const [iid, eid] = el.split('.'); const e = items[at.item]?.els?.find((x) => x.id === eid);
+      if (e?.media) { editBlock(shown.id, { items: items.map((it) => (it.id !== iid ? it : { ...it, els: it.els!.map((x) => (x.id === eid ? { ...x, media: pic(x.media) } : x)) })) }); return true; }
+    }
+    return false;
+  };
+  const ownPicIn = useRef<HTMLInputElement>(null);
+  // Double-click a section's text with overrides on to type over it on the slide. The slide is drawn afresh after, so
+  // the typing never fights the renderer.
+  const [slideRev, setSlideRev] = useState(0);
+  const editInline = (t: HTMLElement) => {
+    if (!overrides || cur.kind !== 'section' || !shown || !master) return false;
+    const hit = selAt(t); const key = hit?.el;
+    if (!hit || !key || key === HEAD || masterText(master, key) === undefined) return false;
+    const node = nodesFor(hit)[0]; if (!node) return false;
+    setDsel(hit);
+    node.contentEditable = 'true'; node.spellcheck = true; node.classList.add('pd3-typing'); node.focus();
+    const r = document.createRange(); r.selectNodeContents(node); const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(r);
+    let cancel = false;
+    const done = () => {
+      node.removeEventListener('blur', done); node.removeEventListener('keydown', key0);
+      const v = node.innerText.replace(/\n{3,}/g, '\n\n').trim();
+      node.contentEditable = 'false'; setSlideRev((n) => n + 1);
+      if (!cancel && v !== (masterText(shown, key) || '').trim()) setWords(key, v);
+    };
+    const key0 = (e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Escape') { cancel = true; node.blur(); } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) node.blur(); };
+    node.addEventListener('blur', done); node.addEventListener('keydown', key0);
+    return true;
+  };
+  const pickOwn = () => ownPicIn.current?.click();
   const linkedMsg = () => setMsg('Pictures are linked to the guidelines. Replace them in Guidelines and the PDF follows.');
   const setSys = (s: GuideSystem) => { const space: Partial<Record<SpaceRule, number>> = {}; for (const [k, v] of Object.entries(s.space) as [SpaceRule, number][]) if (v !== sys0.space[k]) space[k] = v; save({ ...latest.current, space }); };
   /** Leave the selected text, picture, element or frame out of this slide (it stays in the guidelines) */
@@ -605,10 +652,15 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     </DpSec>
   </aside>;
   const designTab = !shown || !curCh || !master ? null : <div className="pd3-design">
-    <div className="pd3-linkbar"><Link2 {...I} size={13} /><span>Words and pictures are linked to Guidelines. Layout changes here are for the PDF only.</span><a href={guideHref(shown.id)}><ArrowUpRight {...I} size={13} />{elKind === 'text' ? 'Edit words' : elKind === 'image' ? 'Replace' : 'Open'}</a></div>
+    <div className="pd3-linkbar">{overrides ? <Link2Off {...I} size={13} /> : <Link2 {...I} size={13} />}<span>{overrides ? 'Overrides on: words and pictures changed here are for the PDF only.' : 'Words and pictures are linked to Guidelines. Layout changes here are for the PDF only.'}</span><a href={guideHref(shown.id)}><ArrowUpRight {...I} size={13} />{elKind === 'text' ? 'Edit words' : elKind === 'image' ? 'Replace' : 'Open'}</a></div>
     {entries.length ? <details className="pd3-changes"><summary><i aria-hidden />{entries.length} change{entries.length === 1 ? '' : 's'} in this PDF{mine.length && dsel ? ` · ${mine.length} here` : ''}<button type="button" className="pd2-reset" onClick={(e) => { e.preventDefault(); setBlockOv(undefined); }} aria-label="Reset this slide’s formatting to the guidelines" title="Reset the whole slide to the guidelines"><RotateCcw {...I} size={13} /></button></summary>
       <ul className="pd3-ch">{[...mine, ...others].map(chEntry)}</ul></details> : null}
-    {dsel?.el === HEAD ? headPanel : <Inspector sel={dsel} setSel={setDsel} ch={{ ...curCh, blocks: [shown] }} colours={colours} editBlock={editBlock} pickImage={linkedMsg} sys={sys} setSys={setSys}
+    {overrides && elKind === 'text' && dsel?.el && master && masterText(master, dsel.el) !== undefined ? <div className="pd3-words">
+      <p className="dp-h">Words</p>
+      <textarea key={dsel.el + (ov.block?.words?.[dsel.el] ?? "")} className="dp-in pd3-ta" rows={3} defaultValue={masterText(shown, dsel.el) || ''} onBlur={(e) => setWords(dsel.el!, e.target.value)} aria-label="Words on this slide" />
+    </div> : null}
+    {overrides && elKind === 'image' ? <div className="pd3-words"><button type="button" className="btn" onClick={pickOwn}><Upload {...I} />Replace picture</button></div> : null}
+    {dsel?.el === HEAD ? headPanel : <Inspector sel={dsel} setSel={setDsel} ch={{ ...curCh, blocks: [shown] }} colours={colours} editBlock={editBlock} pickImage={overrides ? pickOwn : linkedMsg} sys={sys} setSys={setSys}
       openStyles={() => setTab('doc')} onDelete={() => hideSel()} fonts={fontsTb} pdf sectionTop={gridPlace('body')} />}
     {dsel && (dsel.el || dsel.item !== undefined) && dsel.el !== HEAD && dsel.el !== 'items' && !dsel.el?.startsWith('grp:') ? <div className="pd3-leave"><button type="button" className="btn" onClick={() => hideSel()}><EyeOff {...I} />Leave out of the PDF <kbd>⌫</kbd></button></div> : null}
     {cfg.space && Object.keys(cfg.space).length ? <p className="pd2-note" style={{ padding: '0 12px 12px' }}>Spacing rules changed for the PDF are in Document. <button type="button" className="pd3-lnk" onClick={() => save({ ...cfg, space: {} })}>Use the guidelines’ spacing</button></p> : null}
@@ -638,6 +690,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
   const useAsset = (x: Asset) => {
     if (curAdd?.kind === 'frame') { putAsset(curAdd.id, x); return; }
     if (fsel === 'logo' && x.logo) { setOv({ logoFile: x.path.slice(5) }); return; }
+    if (overrides && elKind === 'image' && swapSel(x.path)) return;
     addAsset(x);
   };
   const onStageDrop = (e: React.DragEvent) => {
@@ -646,6 +699,11 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     const fr = t.closest<HTMLElement>('[data-add]'); const fa = fr ? adds.find((y) => y.id === fr.dataset.add) : undefined;
     if (fa?.kind === 'frame') { putAsset(fa.id, x); setXsel(fa.id); return; }
     if (x.logo && t.closest('[data-fix="logo"]')) { setOv({ logoFile: x.path.slice(5) }); setFsel('logo'); return; }
+    if (overrides && cur.kind === 'section') {
+      // Onto one of the section's pictures: it takes the asset's place on this slide
+      const hit = selAt(t);
+      if (hit?.el && (hit.el.startsWith('img:') || hit.el.startsWith('itemimg:') || (hit.item !== undefined && hit.el.includes('.')))) { setDsel(hit); if (swapSel(x.path, hit)) return; }
+    }
     const box = boxRef.current?.querySelector<HTMLElement>('.pd2-box')?.getBoundingClientRect(); if (!box) return addAsset(x);
     const z = box.width / SLIDE_W; const [c, r] = cellAt(cfg, (e.clientX - box.left) / z, (e.clientY - box.top) / z, 'start');
     addAsset(x, [c, r]);
@@ -818,6 +876,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       </button>
       {fillOpen ? <FillPicker look={slideFill} set={(patch) => setSlideFill(patch)} palette={palette} pageColours={[]} kinds={['colour', 'gradient', 'image']} title="Slide fill"
         upload={() => fileIn.current?.click()} onClose={() => setFillOpen(false)} /> : null}
+      <input ref={ownPicIn} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const p = await upload(f); if (p) swapSel(p); }} />
       <input ref={fileIn} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const p = await upload(f); if (p) setOv({ image: p, ...(L.gradient ? { gradient: null } : {}), ...(has('ink') ? {} : { ink: '#ffffff' }) }); }} />
       {L.image ? <button type="button" className="btn pd3-rm" onClick={() => setOv({ image: '' })}>Remove the picture</button> : null}
       <p className="dp-tip" style={{ padding: 0 }}>Drag a picture or logo from Assets onto this fill.</p>
@@ -962,7 +1021,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
         <span className="pd2-status" role="status">{msg}</span>
       </div>
       <button type="button" className="pd2-tog" aria-pressed={show.grid} onClick={() => toggle('grid')}><Grid3x3 {...I} />Grid</button>
-      <button type="button" className="pd2-tog" aria-pressed={overrides} onClick={() => setOverrides((o) => !o)} title="Add your own text boxes and frames to slides, in the PDF only"><SquarePlus {...I} />Allow overrides</button>
+      <button type="button" className="pd2-tog" aria-pressed={overrides} onClick={() => setOverrides((o) => !o)} title="Change words and pictures, and add text boxes and frames, in the PDF only"><SquarePlus {...I} />Allow overrides</button>
       <button type="button" className="pd2-tog" onClick={() => step('undo')} disabled={!past.current.length} aria-label="Undo" title="Undo ⌘Z"><Undo2 {...I} /></button>
       <button type="button" className="pd2-tog" onClick={() => step('redo')} disabled={!future.current.length} aria-label="Redo" title="Redo ⇧⌘Z"><Redo2 {...I} /></button>
       <button type="button" className="pd2-tog" aria-pressed={keysOpen} onClick={() => setKeysOpen((o) => !o)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts ?"><Keyboard {...I} /></button>
@@ -995,8 +1054,8 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       {assetsEl}
       </div>
       <main className="pd2-stage" aria-label="Selected slide">
-        <Fit>{(w) => <div ref={boxRef} className={'pd3-stage' + (cur.kind === 'section' ? ' picking' : '')} onDragOver={(e) => { if (e.dataTransfer.types.includes(ASSET)) e.preventDefault(); }} onDrop={onStageDrop} onMouseDownCapture={onDown} onDoubleClick={(e) => { const n = (e.target as HTMLElement).closest<HTMLElement>('[data-add]'); const a = n && adds.find((x) => x.id === n.dataset.add); if (a?.kind === 'text') editAddText(a.id); else if (a) setAddFill(true); }} onMouseMove={onMove} onMouseLeave={() => { hoverNode.current = null; setRects((p) => ({ ...p, hover: null })); }}>
-          <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, grid: show.grid }} overlay={overlay(w / SLIDE_W)}><Slide s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} onAddText={(id, v) => editAdd(id, { text: v || undefined })} /></SlideBox>
+        <Fit>{(w) => <div ref={boxRef} className={'pd3-stage' + (cur.kind === 'section' ? ' picking' : '')} onDragOver={(e) => { if (e.dataTransfer.types.includes(ASSET)) e.preventDefault(); }} onDrop={onStageDrop} onMouseDownCapture={onDown} onDoubleClick={(e) => { if (editInline(e.target as HTMLElement)) return; const n = (e.target as HTMLElement).closest<HTMLElement>('[data-add]'); const a = n && adds.find((x) => x.id === n.dataset.add); if (a?.kind === 'text') editAddText(a.id); else if (a) setAddFill(true); }} onMouseMove={onMove} onMouseLeave={() => { hoverNode.current = null; setRects((p) => ({ ...p, hover: null })); }}>
+          <SlideBox width={w} label={`${cur.label}, slide preview`} guides={{ cfg, grid: show.grid }} overlay={overlay(w / SLIDE_W)}><Slide key={cur.id + ':' + slideRev} s={cur} ctx={ctx} onWords={cur.kind !== 'section' ? onWords(cur) : undefined} onAddText={(id, v) => editAdd(id, { text: v || undefined })} /></SlideBox>
         </div>}</Fit>
         {overrides ? <div className="ab pd3-ab" role="toolbar" aria-label="Add to this slide" onMouseDown={(e) => e.preventDefault()}>
           <button type="button" className={'ab-btn' + (!xsel ? ' on' : '')} onClick={() => setXsel(null)} aria-label="Select" data-tip="Select"><MousePointer2 {...I} /></button>

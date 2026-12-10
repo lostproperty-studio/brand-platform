@@ -62,6 +62,8 @@ export type BlockOv = { [K in SectionKey]?: Block[K] | null } & {
   /** Text styles, by text key ('heading', '<itemId>.<field>'), each replacing the guide's for that text */ styles?: Record<string, TextStyle>;
   items?: Record<string, ItemOv>; /** Frame order, by id */ itemOrder?: string[];
   media?: Record<string, MediaOv>; /** Section texts left out of the PDF ('eyebrow', 'heading', 'body', 'x-<id>') */ hide?: string[];
+  /** With Allow overrides: the slide's own words, by text key, in place of the guide's */ words?: Record<string, string>;
+  /** With Allow overrides: the slide's own pictures, the guide's stored path to the one shown instead */ swaps?: Record<string, string>;
 };
 const ITEM_KEYS = ['w', 'h', 'align', 'gap', 'pad', 'box'] as const;
 const EL_KEYS = ['size', 'colour', 'variant'] as const;
@@ -206,7 +208,8 @@ export function readPdf(content: unknown, colours: { hex: string }[] = []): PdfS
 export function pdfPaths(content: unknown): string[] {
   const p = (content as { pdf?: Partial<PdfSettings> } | null)?.pdf; if (!p) return [];
   const addPics = Object.values(p.slides || {}).flatMap((s) => (s?.adds || []).map((a) => (a.look?.fill?.type === 'image' ? a.look.fill.media.path : undefined)));
-  return [p.title?.image, p.divider?.image, p.section?.image, ...Object.values(p.slides || {}).map((s) => s?.image), ...addPics].filter((x): x is string => !!x && !x.startsWith('logo:'));
+  const swapPics = Object.values(p.slides || {}).flatMap((s) => Object.values(s?.block?.swaps || {}));
+  return [p.title?.image, p.divider?.image, p.section?.image, ...Object.values(p.slides || {}).map((s) => s?.image), ...addPics, ...swapPics].filter((x): x is string => !!x && !x.startsWith('logo:'));
 }
 
 /** The type styles: the guide's styles at slide sizes, with the studio's changes */
@@ -314,7 +317,45 @@ export function mergeBlock(master: Block, ov?: BlockOv): Block {
     b.items = items;
   }
   if (master.media && ov.media) b.media = master.media.map((m) => { const mo = ov.media![m.path]; return !mo ? m : { ...m, ...(mo.look ? { look: linkLook(m.look, mo.look) } : {}), ...(mo.hidden ? { path: '' } : {}) }; });
-  return b;
+  return ov.words || ov.swaps ? ownContent(b, ov.words || {}, ov.swaps || {}) : b;
+}
+/** The slide's own words and pictures (Allow overrides) in place of the guide's, on the merged section */
+function ownContent(b: Block, words: Record<string, string>, swaps: Record<string, string>): Block {
+  const w = (k: string, v?: string) => (v && words[k] ? words[k] : v);
+  const pic = <T extends { path: string } | undefined>(m: T): T => (m && m.path && swaps[m.path] ? { ...m, path: swaps[m.path] } : m);
+  return { ...b, eyebrow: w('eyebrow', b.eyebrow), heading: w('heading', b.heading), body: w('body', b.body),
+    extras: b.extras?.map((x) => (words['x-' + x.id] ? { ...x, text: words['x-' + x.id] } : x)),
+    media: b.media?.map(pic),
+    items: b.items?.map((it) => ({ ...it, label: w(it.id + '.label', it.label), heading: w(it.id + '.heading', it.heading), body: w(it.id + '.body', it.body), media: pic(it.media),
+      els: it.els?.map((e) => ({ ...e, ...(e.text !== undefined && words[`${it.id}.${e.id}`] ? { text: words[`${it.id}.${e.id}`] } : {}), ...(e.media ? { media: pic(e.media) } : {}) })) })) };
+}
+/** With Allow overrides: the words and pictures an edit changes, kept as the slide's own (a text or picture put back
+ *  to the guide's is no longer the slide's own) */
+export function ownChanges(master: Block, now: Block, next: Block, prev?: BlockOv): Pick<BlockOv, 'words' | 'swaps'> {
+  const words = { ...(prev?.words || {}) }, swaps = { ...(prev?.swaps || {}) };
+  for (const k of textKeys(master)) {
+    const m = masterText(master, k); if (m === undefined) continue;
+    const a = masterText(now, k), b = masterText(next, k);
+    if (b === undefined || b === a || !b.trim()) continue;
+    if (b === m) delete words[k]; else words[k] = b;
+  }
+  const pics = (b: Block) => [...(b.media || []).map((m, k) => ['m' + k, m.path] as const),
+    ...(b.items || []).flatMap((it) => [['i' + it.id, it.media?.path] as const, ...(it.els || []).map((e) => [`e${it.id}.${e.id}`, e.media?.path] as const)])];
+  const was = new Map(pics(master)), cur = new Map(pics(now));
+  for (const [k, p] of pics(next)) {
+    const orig = was.get(k);
+    if (!orig || !p || p === cur.get(k)) continue;
+    if (p === orig) delete swaps[orig]; else swaps[orig] = p;
+  }
+  return { words, swaps };
+}
+/** The guide's own text for a text key, before the slide's words */
+export function masterText(b: Block, key: string): string | undefined {
+  if (key === 'eyebrow' || key === 'heading' || key === 'body') return b[key];
+  if (key.startsWith('x-')) return b.extras?.find((x) => 'x-' + x.id === key)?.text;
+  const [iid, f] = key.split('.'); const it = b.items?.find((x) => x.id === iid); if (!it) return undefined;
+  if (it.els) return it.els.find((e) => e.id === f)?.text;
+  return f === 'label' || f === 'heading' || f === 'body' ? it[f] : undefined;
 }
 /** What the slide shows: the merged section without hidden frames and elements. Hidden pictures keep their place in
  *  the list (with no file), so picture numbers stay the guide's. */
@@ -337,6 +378,8 @@ export function diffBlock(master: Block, next: Block, prev?: BlockOv): BlockOv |
   // Hidden texts stay hidden while the slide keeps hiding them (the edited section never has them to compare)
   for (const f of prev?.hide || []) if (!hide.includes(f)) hide.push(f);
   if (hide.length) ov.hide = hide;
+  if (prev?.words && Object.keys(prev.words).length) ov.words = prev.words;
+  if (prev?.swaps && Object.keys(prev.swaps).length) ov.swaps = prev.swaps;
   if (master.items) {
     const nextItems = next.items || [];
     for (const it of master.items) {
@@ -394,7 +437,7 @@ const strip = <T extends object>(o: T, k: string): T => { const c = { ...o } as 
 const clean = (ov: BlockOv): BlockOv => {
   const c: BlockOv = { ...ov };
   if (c.items) { const it = Object.fromEntries(Object.entries(c.items).map(([k, v]) => [k, v.els && !Object.keys(v.els).length ? strip(v, 'els') : v]).filter(([, v]) => Object.keys(v as object).length)); if (Object.keys(it).length) c.items = it; else delete c.items; }
-  for (const k of ['styles', 'media'] as const) if (c[k] && !Object.keys(c[k]!).length) delete c[k];
+  for (const k of ['styles', 'media', 'words', 'swaps'] as const) if (c[k] && !Object.keys(c[k]!).length) delete c[k];
   if (c.hide && !c.hide.length) delete c.hide;
   return c;
 };
@@ -424,6 +467,9 @@ export function ovEntries(ov: BlockOv | undefined, master: Block): OvEntry[] {
         drop: dropItem((i) => ({ ...i, els: { ...(i.els || {}), [eid]: strip((i.els || {})[eid] || {}, k) } })) });
     }
   }
+  for (const k of Object.keys(ov.words || {})) if (masterText(master, k) !== undefined) out.push({ id: 'w:' + k, group: k.includes('.') ? itemName(k.split('.')[0]) : 'Text', label: `${textName(k)}: words`,
+    scope: k.includes('.') ? { item: k.split('.')[0], text: k } : { text: k }, drop: (o) => clean({ ...o, words: strip(o.words || {}, k) }) });
+  for (const p of Object.keys(ov.swaps || {})) out.push({ id: 'sw:' + p, group: 'Pictures', label: 'Picture replaced', scope: {}, drop: (o) => clean({ ...o, swaps: strip(o.swaps || {}, p) }) });
   for (const [p, mo] of Object.entries(ov.media || {})) {
     const k = (master.media || []).findIndex((x) => x.path === p); if (k < 0) continue;
     for (const key of Object.keys(mo)) out.push({ id: `md:${p}:${key}`, group: `Picture ${k + 1}`, label: key === 'hidden' ? 'Left out of the PDF' : 'Fit, crop and frame', scope: { el: 'img:' + k },
