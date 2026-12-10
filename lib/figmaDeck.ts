@@ -1,7 +1,7 @@
-// The PDF editor's slides for Figma. Figma's own files (.fig, Figma Slides) can only be written by Figma, so the
-// export is in two parts: a deck file (every slide's frames, texts and pictures, read off the slides as the editor
-// draws them) and a Figma plug-in, added once, that builds the deck in Figma as 16:9 frames with the grid, or as
-// slides in Figma Slides, with editable text and pictures. From there Figma saves it as a .fig like any file.
+// The PDF editor's slides for Figma: the deck file (Export → For Figma) holds every slide's frames, texts and
+// pictures, read off the slides as the editor draws them. Claude builds it in a Figma file through Figma's connector,
+// as 16:9 frames with the grid and editable text and pictures. Figma's own files (.fig, Figma Slides) can only be
+// written by Figma. The plug-in below does the same build inside Figma; it's kept, but no longer offered in the editor.
 import { zipSync, strToU8 } from 'fflate';
 
 export type RGBA = { r: number; g: number; b: number; a: number };
