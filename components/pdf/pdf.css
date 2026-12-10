@@ -168,18 +168,14 @@ select.pd2-in { padding-right: 4px; }
 .pd2-chip { display: flex; flex-direction: column; justify-content: flex-end; gap: 20px; padding: 32px; min-height: 0; border-radius: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
 .pd2-x { display: block; }
 
-/* Print: one slide per 16:9 page, nothing else */
+/* Export: the slides drawn full size, off screen */
 .pd2-print { position: fixed; left: -100000px; top: 0; }
-@media print {
-  @page { size: 16in 9in; margin: 0; }
-  html, body { background: #fff !important; }
-  body * { visibility: hidden !important; }
-  .pd2-print, .pd2-print * { visibility: visible !important; }
-  .pd2-print { position: absolute !important; left: 0 !important; top: 0 !important; width: 16in; }
-  .pd2-page { width: 16in; height: 9in; overflow: hidden; break-after: page; page-break-after: always; position: relative; }
-  .pd2-page-in { width: 1920px; height: 1080px; zoom: .8; }
-  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-}
+/* Export: the menu under the button */
+.pd2-exp { position: relative; }
+.pd2-exp-m { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 180px; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 16px 40px rgba(0,0,0,.12); padding: 6px; display: flex; flex-direction: column; }
+.pd2-exp-m button { all: unset; cursor: pointer; padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+.pd2-exp-m button:hover, .pd2-exp-m button:focus-visible { background: rgba(0,0,0,.05); }
+.pd2-exp-m .pd2-exp-s { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; font-size: 12px; color: var(--mute, #666); }
 
 /* ---------- Sections in the guideline's own styles (pd3-): the header above the hang line, the body from it */
 .pd3-head { position: absolute; display: flex; flex-direction: column; justify-content: flex-end; }
