@@ -1,7 +1,6 @@
 import { adminClient, requireProjectAccess } from '@/lib/supabase/server';
 import { projectBySlug } from '@/lib/projects/snapshot';
 import { projectStages, canSee } from '@/lib/features';
-import { portalV2 } from '@/lib/portalVersion';
 import { decryptSecret, encryptSecret } from '@/lib/crypto';
 import { PLUGINS, pluginById, settingsOf, type PluginId } from '@/lib/plugins/catalog';
 
@@ -9,7 +8,6 @@ import { PLUGINS, pluginById, settingsOf, type PluginId } from '@/lib/plugins/ca
 // Everyone in the portal sees the section once its stage allows; only the client's lead (or the studio) connects.
 
 export async function pluginsAccess(slug: string) {
-  if (!portalV2()) return null;
   const p = await projectBySlug(slug); if (!p) return null;
   const acc = await requireProjectAccess(p.id); if (acc instanceof Response) return null;
   const stage = (await projectStages(p.id)).plugins;

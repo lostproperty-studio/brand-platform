@@ -1,13 +1,11 @@
 import { NextResponse } from 'next/server';
 import { adminClient, currentUser } from '@/lib/supabase/server';
-import { portalV2 } from '@/lib/portalVersion';
 import { projectStages, canSee } from '@/lib/features';
 import { issueCode, panelClient, redirectAllowed, stillMember } from '@/lib/plugins/panelAuth';
 
 // The panel's sign-in: the app (Canva, Office, Google) opens this in a pop-up. Someone signs in to their portal as
 // usual, and goes back to the app with a one-time code. Only people in that client's portal get one.
 export async function GET(req: Request) {
-  if (!portalV2()) return new Response('Not found', { status: 404 });
   const u = new URL(req.url), q = u.searchParams;
   const c = await panelClient(q.get('client_id') || '');
   const redirect = q.get('redirect_uri') || '';

@@ -1,11 +1,9 @@
 import { NextResponse } from 'next/server';
-import { portalV2 } from '@/lib/portalVersion';
 import { exchange, panelClient, panelCors, secretMatches } from '@/lib/plugins/panelAuth';
 
 // Swaps the one-time code (or a refresh token) for the panel's tokens. Called by the app's own server (Canva's), with
 // the panel's credentials, as a standard OAuth 2.0 token request.
 export async function POST(req: Request) {
-  if (!portalV2()) return new Response('Not found', { status: 404 });
   const cors = panelCors(req);
   const ct = req.headers.get('content-type') || '';
   const f = ct.includes('application/json') ? await req.json().catch(() => ({})) : Object.fromEntries((await req.formData().catch(() => new FormData())).entries());
