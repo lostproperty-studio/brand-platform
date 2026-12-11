@@ -1454,7 +1454,6 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
               <button className="ve-slide-add" onClick={() => setPicker({ at: ch.blocks.length })}><Plus size={18} strokeWidth={1.75} aria-hidden />Add a section<span>Choose a layout: columns, carousel, bento grid, a large image, or text and image</span></button>
             </div>
 
-            {ch.rules.length ? <section className="pt-blk"><h2 className="pt-h2">The rules</h2><p className="mute" style={{ marginTop: -6 }}>From the review. Change them in the Review tab.</p><div className="pt-rules">{ch.rules.map((r, k) => <div key={k} className="pt-rule"><p className="pt-rule-h">{r.title}</p><p>{r.text}</p></div>)}</div></section> : null}
           </article>
         </div></div> : null}
         {picker && ch ? ('convert' in picker
