@@ -9,6 +9,7 @@ import { TypePanel } from '@/components/TypePanel';
 import { FramePanel } from '@/components/FramePanel';
 import { itemName } from '@/components/LayersPanel';
 import { kidsOf } from '@/lib/frames';
+import { sectionFill } from '@/lib/grid12';
 import { ScaleSelect, SpaceCtl } from '@/components/GuideStyles';
 import type { GuideSystem, SpaceRule, TypeId } from '@/lib/guideSystem';
 import {
@@ -394,6 +395,11 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
         {b.box === 'fill' || (b.kind === 'carousel' && !b.box) ? <Row label="Fill"><Chips palette={palette} value={b.boxBg} set={(boxBg) => set({ boxBg })} none="Tint" /></Row> : null}
         <Row label="Align" hint="How content sits in every frame. Double-click for space between."><AlignGrid value={b.boxAlign} set={(a) => set({ boxAlign: a })} label="Alignment in every frame" /></Row>
         <button type="button" className="dp-add" onClick={() => { const nb = items[items.length - 1]; const n: BlockItem = { id: iid(), label: b.kind === 'carousel' ? String(items.length + 1).padStart(2, '0') : 'Label', ...(b.kind === 'carousel' || nb?.heading ? { heading: 'A headline' } : {}), ...(b.kind !== 'carousel' ? { body: 'Text' } : {}), w: b.kind === 'grid' ? 2 : 1, h: 2 }; set({ items: [...items, n], ...(b.kind === 'columns' && flow.dir !== 'col' ? { cols: Math.min(6, items.length + 1) } : {}) }); setSel({ block: b.id, item: items.length }); }}><Plus {...I} />Add frame</button>
+      </Sec> : null}
+
+      {b.g12 ? <Sec title="Fill">
+        <Row label="Colour" hint="Runs edge to edge across the page"><Chips palette={palette} value={sectionFill(b)?.bg} set={(bg) => { const from = sectionFill(b)?.from;
+          set({ bg, ...(from ? { items: (b.items || []).map((x) => (x.id === from && x.look ? { ...x, look: { ...x.look, fill: undefined } } : x)) } : {}) }); }} /></Row>
       </Sec> : null}
 
       {b.kind === 'statement' ? <Sec title="Fill">

@@ -1925,9 +1925,9 @@ body.ve-tool .ve-pgap { pointer-events: none; }
 .ve-slide .gb-bleed, .ve-page .gb-bleed { margin-left: 0; width: auto; }
 /* A statement with a background: a slice across the page. The fill runs edge to edge; the words sit on the same
    edges as everything else on the page. */
-.gb-stmt.gb-slice { --bl: calc(var(--pt-px, 48px) + max(0px, (100vw - var(--pt-sidew, 0px) - var(--pt-max, 1120px)) / 2)); box-sizing: border-box; margin-left: calc(-1 * var(--bl)); width: calc(100vw - var(--pt-sidew, 0px)); max-width: none; padding: clamp(56px, 8vw, 120px) var(--bl); border-radius: 0; }
+.gb.gb-slice { --bl: calc(var(--pt-px, 48px) + max(0px, (100vw - var(--pt-sidew, 0px) - var(--pt-max, 1120px)) / 2)); box-sizing: border-box; margin-left: calc(-1 * var(--bl)); width: calc(100vw - var(--pt-sidew, 0px)); max-width: none; padding: clamp(56px, 8vw, 120px) var(--bl); border-radius: 0; }
 .ve-slide:has(> .gb-slice) { padding: 0; overflow: hidden; }
-.ve-slide > .gb-stmt.gb-slice { margin: 0; width: auto; padding: 104px var(--ve-pad); }
+.ve-slide > .gb.gb-slice { margin: 0; width: auto; padding: 104px var(--ve-pad); }
 /* Full width with no fill: nothing to show edge to edge, so just the page's edges for the words */
 .gb-stmt.gb-slice.nofill { padding-block: 0; }
 .ve-slide:has(> .gb-slice.nofill) { padding: var(--ve-pad); }
