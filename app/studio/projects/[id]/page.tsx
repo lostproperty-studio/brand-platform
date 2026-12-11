@@ -218,7 +218,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     const sec = (k: string, label: string, children: React.ReactNode, note?: string) => <section className="ss-sec" id={k} aria-labelledby={`st-${k}`}><h2 className="ss-label" id={`st-${k}`}>{label}</h2>{note ? <p className="ss-note">{note}</p> : null}<div className="ss-box">{children}</div></section>;
     body = <div className="ss">
       {sec('address', 'Portal address', <PortalAddress projectId={p.id} host={portalAddr.replace(/^https?:\/\//, '').replace(/\/[^/]*$/, '')} slug={p.slug} />)}
-      {sec('portal', 'Portal version', <PortalVersionSetting projectId={p.id} slug={p.slug} client={p.client} main={line.main} beta={line.beta} access={access} admin={me.role === 'admin'} />, 'Try the next portal on this client in Staging without changing what they see.')}
+      {sec('portal', 'Portal version', <PortalVersionSetting projectId={p.id} slug={p.slug} client={p.client} main={line.main} beta={line.beta} access={access} admin={me.role === 'admin'} />, 'Which portal the client sees. Only studio admins change it.')}
       {sec('sections', 'Sections and apps', <SwitchesSetting projectId={p.id} switches={readStates(p.content)} studioAi={studioAi} admin={me.role === 'admin'} />)}
       {sec('connector', 'Claude connector', <ConnectorSettings projectId={p.id} shareFontFiles={readConnector(p.content).shareFontFiles} />)}
       {sec('kit', 'Brand kit', <ProjectActions id={p.id} status={p.status} hasRepo={!!p.repo_full_name} />)}
