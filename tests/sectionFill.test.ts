@@ -1,0 +1,7 @@
+import { test } from 'node:test'; import assert from 'node:assert/strict';
+import { sectionFill, withoutSectionFill } from '../lib/grid12.ts';
+const head = (x: object) => ({ id: 'h', slot: 'head' as const, col: 1, w: 10, row: 1, h: 2, ...x });
+test('look fill, lower case', () => assert.deepEqual(sectionFill({ id: 'b', kind: 'grid', g12: true, layout: 'statement', items: [head({ look: { fill: { type: 'colour', colour: '#d0e2da' } } })] } as never), { bg: '#D0E2DA', from: 'h' }));
+test('box fill', () => { const b = { id: 'b', kind: 'grid', g12: true, layout: 'statement', box: 'fill', boxBg: '#D0E2DA', items: [head({})] } as never; const f = sectionFill(b); assert.equal(f?.bg, '#D0E2DA'); assert.equal(withoutSectionFill((b as any).items, f, 'fill')[0].box, 'none'); });
+test('frame el wrapping words, no layout', () => { const b = { id: 'b', kind: 'grid', g12: true, items: [head({ els: [{ id: 'f', kind: 'frame', look: { fill: { type: 'colour', colour: '#D0E2DAFF' }, pad: 32 } }, { id: 't', kind: 'heading', text: 'x', parent: 'f' }] })] } as never; const f = sectionFill(b); assert.equal(f?.el, 'f'); assert.equal(withoutSectionFill((b as any).items, f)[0].els![0].look!.fill, undefined); });
+test('picture section untouched', () => assert.equal(sectionFill({ id: 'b', kind: 'grid', g12: true, layout: 'pics2', items: [head({ look: { fill: { type: 'colour', colour: '#D0E2DA' } } }), { id: 'i', slot: 'image' }] } as never), null));
