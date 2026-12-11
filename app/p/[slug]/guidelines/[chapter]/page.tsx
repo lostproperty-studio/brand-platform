@@ -19,7 +19,8 @@ const textOn = (hex: string) => { const n = parseInt(hex.slice(1), 16); const l 
 const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return `RGB ${n >> 16} ${(n >> 8) & 255} ${n & 255}`; };
 const PACKS: Record<string, string[]> = { logo: ['logos', 'motion'], colour: ['colours'], type: ['fonts'], imagery: ['images'], layout: ['templates'], iconography: ['icons'], icons: ['icons'], graphics: ['graphics'] };
 
-// One chapter of the guidelines: the Figma frames as designed, then the exact rules, then its resources.
+// One chapter of the guidelines: the Figma frames as designed, then its resources. (The chapter's exact rules from
+// the review aren't shown here; they go to Ask, the Claude skill and the guidelines as text.)
 export default async function Chapter({ params }: { params: Promise<{ slug: string; chapter: string }> }) {
   const { slug, chapter } = await params;
   const ctx = (await portalContext(slug))!;
@@ -75,12 +76,6 @@ export default async function Chapter({ params }: { params: Promise<{ slug: stri
       {library.length ? <ImageLibrary images={library} owner={lib?.owner} count={libraryImages(lib).length} download={lib ? `/api/p/${slug}/package/${lib.id}` : undefined} /> : null}
       {subs.length > 1 ? <SubNav items={subs} /> : null}
       {(() => { const blocks = <div className="pt-blocks">{c.blocks.map((b, k) => { const si = subs.findIndex((x) => x.block === b.id); return <div key={b.id} data-b={b.id} className="pt-bwrap"><GuideBlock b={b} urls={urls} headingLevel={k === 0 && hasCover ? 2 : 3} anchor={si >= 0 ? subs[si].id : undefined} number={si >= 0 ? String(si + 1).padStart(2, '0') : undefined} chapter={c.title} /></div>; })}</div>; return imagery ? <ProtectImages>{blocks}</ProtectImages> : blocks; })()}
-
-      {c.rules.length ? <section className="pt-blk" aria-labelledby="h-r">
-        <h2 id="h-r" className="pt-h2">The rules</h2>
-        <p className="mute" style={{ marginTop: -6 }}>Exact values to follow, for people and for AI tools.</p>
-        <div className="pt-rules">{c.rules.map((r, k) => <div key={k} className="pt-rule"><span className="pt-n">{chapterNum(k)}</span><p className="pt-rule-h">{r.title}</p><p>{r.text}</p></div>)}</div>
-      </section> : null}
 
       {packs.length ? <section className="pt-blk pt-res" aria-labelledby="h-d">
         <h2 id="h-d" className="pt-h2">Resources</h2>
