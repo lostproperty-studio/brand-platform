@@ -6,6 +6,7 @@ import { fillMedia, type FrameLook } from '@/lib/figma/blocks';
 import { spaceRule } from '@/lib/guideSystem';
 import { Carousel } from '@/components/portal/Carousel';
 import { isAuto, kidsOf } from '@/lib/frames';
+import { sectionFill } from '@/lib/grid12';
 
 // Renders one guideline section as responsive web content. Used by the client portal, and by the studio's visual
 // editor, which passes `edit` so the same layout becomes editable in place.
@@ -228,7 +229,11 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   }
   if (b.kind === 'columns' || b.kind === 'grid') {
     // Hidden frames stay in the editor (faded) but aren't shown to the client
-    const items = edit ? b.items || [] : (b.items || []).filter((x) => !x.hidden);
+    const fill = sectionFill(b);
+    const items0 = edit ? b.items || [] : (b.items || []).filter((x) => !x.hidden);
+    // The frame whose colour the section has taken is drawn without it, and without the padding that kept its words
+    // off the colour's edge: the words line up with the page's left edge, like every other section's
+    const items = fill?.from ? items0.map((x) => (x.id === fill.from ? { ...x, pad: undefined, box: x.box === 'fill' ? undefined : x.box, look: x.look ? { ...x.look, fill: undefined, pad: undefined, padX: undefined, padY: undefined, radius: undefined } : x.look } : x)) : items0;
     const f = b.flow || {};
     const cols = Math.max(1, Math.min(6, b.cols || items.length || 2)), gcols = b.g12 ? 12 : b.gridCols || 6;
     // Placed exactly: each row hugs its content, with Figma's space between rows as rows of their own
@@ -240,7 +245,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     const flowCls = f.dir === 'col' ? 'col' : f.dir === 'row' || f.wrap === false || items.length <= cols ? 'row' : 'wrap';
     const itxt = (i: number, f: 'label' | 'heading' | 'body', v: string | undefined, el0: El) => { const key = `${items[i].id}.${f}`; const tp = st(key); const el = { ...el0, style: tp.style, className: tp.className ? `${el0.className} ${tp.className}` : el0.className, key }; return edit?.itemText ? edit.itemText(i, f, v, el) : !v ? null : el.multiline ? <Paras text={v} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}>{v}</p>; };
     return (
-      <section className={'gb gb-items' + asideCls + (b.dw ? ' gb-dw' : '') + (b.g12 ? ' gb-g12' : '') + ' ' + tone} style={boxVars}>
+      <section className={'gb gb-items' + asideCls + (b.dw ? ' gb-dw' : '') + (b.g12 ? ' gb-g12' : '') + (fill ? ' gb-slice' : '') + ' ' + tone} style={fill ? { ...boxVars, background: fill.bg, color: b.ink && /^#[0-9A-F]{6}$/i.test(b.ink) ? b.ink : textOn(fill.bg) } : boxVars}>
         {(b.aside ? aside : parts)(['head', 'body', 'items', 'media'], { head: !b.g12 && (edit || b.heading || b.eyebrow) ? head : null, body: !b.g12 && (edit || b.body) ? body('gb-body gb-intro') : null, media: media.length ? mediaEl : null, items: <>
         <div className={'gb-' + b.kind + ' bx-' + (b.box || 'none') + (b.kind === 'columns' ? ` fl-${flowCls} fw-${f.width || 'equal'} fh-${f.height || 'fill'} ia-${f.align || 'start'}` : '')} style={b.g12 ? G12_VARS : { ...(b.kind === 'columns' ? { ['--cols' as string]: String(cols), ['--gap' as string]: b.gapX !== undefined ? `${b.gapX}px` : f.gap ? GAP_COL[f.gap] : `var(--sp-box-gap, ${GAP_COL.m})` } : { ['--gcols' as string]: String(gcols), ['--row' as string]: b.dw ? '0px' : ROW_H[b.rowH || 'm'], ['--gap' as string]: b.gapX !== undefined ? px(b.gapX) : b.gap ? GAP_GRID[b.gap] : `var(--sp-box-gap, ${GAP_GRID.m})`, ...(rowGaps ? { gridTemplateRows: rowGaps } : {}) }), ...(b.gapY !== undefined ? { ['--rgap' as string]: px(b.gapY) } : {}), ...(b.pad !== undefined ? { ['--pad' as string]: `${b.pad}px` } : {}) }}>
           {items.map((it, i) => {

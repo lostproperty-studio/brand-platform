@@ -168,3 +168,17 @@ export function drawnItem(what: string, at: { col: number; w: number; row: numbe
   const kind = what === 'headline' ? 'heading' : what === 'label' ? 'label' : what === 'button' ? 'button' : 'text';
   return { id, ...at, slot: 'text', els: [kind === 'button' ? { id: 'e1', kind, text: 'Find out more', variant: 'primary' } : { id: 'e1', kind, text: kind === 'heading' ? 'Headline' : kind === 'label' ? 'Label' : 'Write something…' }] };
 }
+
+/** A section on the grid with a fill of its own runs edge to edge across the page, a slice through the scroll, its
+ *  words and pictures still on the grid. The fill is the section's colour; a statement whose fill sits on its headline
+ *  frame instead (as sections placed on the grid, or brought in from Figma, can have it) takes that frame's colour as
+ *  the section's, and the frame is drawn without it. */
+export function sectionFill(b: Block): { bg: string; from?: string } | null {
+  if (!b.g12) return null;
+  if (b.bg && /^#[0-9a-f]{6}$/i.test(b.bg)) return { bg: b.bg };
+  if (b.layout !== 'statement') return null;
+  const items = (b.items || []).filter((x) => !x.hidden);
+  const it = items.find((x) => x.slot === 'head') || (items.length === 1 ? items[0] : undefined);
+  const f = it?.look?.fill;
+  return it && f?.type === 'colour' && /^#[0-9a-f]{6}$/i.test(f.colour) ? { bg: f.colour, from: it.id } : null;
+}
