@@ -30,7 +30,7 @@ import { readDraft, readMotion, isSubmitted } from '@/lib/motion/model';
 import { portalContext } from '@/lib/portal/context';
 import { portalPackages } from '@/lib/portal/packages';
 import { readSources, type Source } from '@/lib/figma/sources';
-import { pickLogo, sidebarChoice, withFigmaLogos } from '@/lib/portal/logo';
+import { pickLogo, sidebarChoice, uploadedLogo, withFigmaLogos } from '@/lib/portal/logo';
 import { SidebarLogoPicker } from '@/components/SidebarLogoPicker';
 import { DashCard } from '@/components/DashCard';
 import { Activity, BarChart3, Download, Inbox, LogIn, PanelLeft, Sparkles, Users } from 'lucide-react';
@@ -295,8 +295,10 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     const sideNow = sidebarChoice(p.content);
     const VERB: Record<string, string> = { visit: 'visited', download: 'downloaded', tool: 'opened', skill: 'downloaded the skill', ask: 'asked a question on', join: 'joined as', upload: 'uploaded' };
     const openReqs = (reqs || []).filter((r) => !['done', 'closed', 'resolved'].includes(String(r.status))).length;
-    const shownFull = signed.find((x) => x.path === sideNow.full)?.url ?? autoFull;
-    const shownMini = signed.find((x) => x.path === sideNow.mini)?.url ?? avatar;
+    const ownUrl = async (v?: string) => { const up = uploadedLogo(v, id); return up ? (await signOne('previews', up, 3600)).data?.signedUrl ?? null : null; };
+    const ownFull = await ownUrl(sideNow.full), ownMini = await ownUrl(sideNow.mini);
+    const shownFull = ownFull ?? signed.find((x) => x.path === sideNow.full)?.url ?? autoFull;
+    const shownMini = ownMini ?? signed.find((x) => x.path === sideNow.mini)?.url ?? avatar;
     const recentList = a.filter((x) => x.kind !== 'visit');
     body = <div className="ss"><section className="ss-sec"><h2 className="ss-label">How {p.client} uses their portal</h2><div className="dash">
       <DashCard title="Last 30 days" icon={<BarChart3 size={16} strokeWidth={1.75} aria-hidden />} sheet={<>
@@ -323,11 +325,11 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
       </DashCard>
       <DashCard title="Portal sidebar" icon={<PanelLeft size={16} strokeWidth={1.75} aria-hidden />} action="Change" sheetTitle="Logos in the portal sidebar" sheet={<>
         <p className="mute" style={{ margin: 0 }}>The full logo shows when the sidebar is open, the small one when it’s closed. Clients open and close it themselves.</p>
-        {signed.length ? <SidebarLogoPicker projectId={id} logos={signed} full={sideNow.full} mini={sideNow.mini} avatarUrl={avatar} autoFullUrl={autoFull} /> : <p className="mute">Add logos to the kit or import them from Figma to choose them here.</p>}
+        <SidebarLogoPicker projectId={id} logos={signed} full={sideNow.full} mini={sideNow.mini} avatarUrl={avatar} autoFullUrl={autoFull} ownFullUrl={ownFull} ownMiniUrl={ownMini} />
       </>}>
         <div className="dc-logos">
-          <figure><span className="art">{shownFull ? <img src={shownFull} alt="" /> : <span className="mute">None</span>}</span><figcaption>Open{sideNow.full ? '' : ' · automatic'}</figcaption></figure>
-          <figure><span className="art sm">{shownMini ? <img src={shownMini} alt="" /> : <span className="mute">–</span>}</span><figcaption>Closed{sideNow.mini ? '' : ' · avatar'}</figcaption></figure>
+          <figure><span className="art">{shownFull ? <img src={shownFull} alt="" /> : <span className="mute">None</span>}</span><figcaption>Open{ownFull ? ' · uploaded' : sideNow.full ? '' : ' · automatic'}</figcaption></figure>
+          <figure><span className="art sm">{shownMini ? <img src={shownMini} alt="" /> : <span className="mute">–</span>}</span><figcaption>Closed{ownMini ? ' · uploaded' : sideNow.mini ? '' : ' · avatar'}</figcaption></figure>
         </div>
       </DashCard>
       <DashCard title="Sign-in page" icon={<LogIn size={16} strokeWidth={1.75} aria-hidden />} action="Edit" sheet={<LoginLookEditor projectId={id} slug={p.slug} initial={look} />}>

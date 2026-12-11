@@ -6282,3 +6282,6 @@ body.ve-tool .gb-g12 .gb-grid { min-height: calc(var(--row) * 3 + var(--gap) * 2
    --pt-display themselves) and in live examples (which use --font-<role> directly) */
 .pt.lp-type, .lp-type .pt { font-family: var(--font); }
 .lp-type :is(.gi-btn, .gi .gi-btn) { font-family: var(--font); }
+/* Sidebar logos: a tile to upload a file of the studio's own */
+.slp-up .slp-art { background: none; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--mute); }
+.slp-up:hover .slp-art { color: #000; }
