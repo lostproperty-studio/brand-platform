@@ -9,7 +9,7 @@ import { TypePanel } from '@/components/TypePanel';
 import { FramePanel } from '@/components/FramePanel';
 import { itemName } from '@/components/LayersPanel';
 import { kidsOf } from '@/lib/frames';
-import { sectionFill } from '@/lib/grid12';
+import { sectionFill, withoutSectionFill } from '@/lib/grid12';
 import { ScaleSelect, SpaceCtl } from '@/components/GuideStyles';
 import type { GuideSystem, SpaceRule, TypeId } from '@/lib/guideSystem';
 import {
@@ -398,8 +398,8 @@ export function Inspector({ onAddToBox, sel, setSel, ch, colours, editBlock, pic
       </Sec> : null}
 
       {b.g12 ? <Sec title="Fill">
-        <Row label="Colour" hint="Runs edge to edge across the page"><Chips palette={palette} value={sectionFill(b)?.bg} set={(bg) => { const from = sectionFill(b)?.from;
-          set({ bg, ...(from ? { items: (b.items || []).map((x) => (x.id === from && x.look ? { ...x, look: { ...x.look, fill: undefined } } : x)) } : {}) }); }} /></Row>
+        <Row label="Colour" hint="Runs edge to edge across the page"><Chips palette={palette} value={sectionFill(b)?.bg} set={(bg) => { const f = sectionFill(b);
+          set({ bg, ...(f?.from ? { items: withoutSectionFill(b.items || [], f, b.box) } : {}) }); }} /></Row>
       </Sec> : null}
 
       {b.kind === 'statement' ? <Sec title="Fill">
