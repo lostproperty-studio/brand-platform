@@ -5,6 +5,7 @@ import { ChevronDown, ChevronLeft, Minus, Plus, RotateCcw, Upload, X } from 'luc
 import type { TextCase } from '@/lib/figma/blocks';
 import { SPACE_RULES, SPACE_STEPS, TYPE_IDS, TYPE_USE, spaceName, type GuideSystem, type SpaceRule, type TypeDef, type TypeId } from '@/lib/guideSystem';
 import type { ToolbarFont } from '@/components/GuideDock';
+import { LP_FONT_NAME, fontCss } from '@/lib/textStyle';
 
 // The Styles window: the guide's text styles, spacing and colours in one place, like a slide app's local styles.
 // Change a style here and every text using it, in every chapter, changes with it.
@@ -14,8 +15,9 @@ const WEIGHT_NAME: Record<number, string> = { 100: 'Thin', 200: 'Extra Light', 3
 const CASES: [TextCase | '', string][] = [['', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase'], ['sentence', 'Sentence case'], ['title', 'Title Case']];
 const SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64, 72, 80, 96, 112, 128];
 export const typeLabel = (id: TypeId) => (id === 'body' ? 'Body' : id === 'caption' ? 'Caption' : id.toUpperCase());
-const fontName = (fonts: ToolbarFont[], role: string) => { const f = fonts.find((x) => x.role === role); return f?.name || f?.label || role; };
-const css = (d: TypeDef) => ({ fontFamily: `var(--font-${d.font}, inherit)`, fontWeight: d.weight, letterSpacing: `${d.tracking}em`, lineHeight: 1.1, textTransform: (d.case === 'upper' ? 'uppercase' : d.case === 'lower' ? 'lowercase' : d.case === 'title' ? 'capitalize' : 'none') as React.CSSProperties['textTransform'] });
+/** A style's typeface by name: KMR Waldenburg, the platform's own, when the brand's isn't uploaded */
+export const fontName = (fonts: ToolbarFont[], role: string) => { const f = fonts.find((x) => x.role === role); return f ? f.name || f.label || role : LP_FONT_NAME; };
+const css = (d: TypeDef) => ({ fontFamily: fontCss(d.font), fontWeight: d.weight, letterSpacing: `${d.tracking}em`, lineHeight: 1.1, textTransform: (d.case === 'upper' ? 'uppercase' : d.case === 'lower' ? 'lowercase' : d.case === 'title' ? 'capitalize' : 'none') as React.CSSProperties['textTransform'] });
 
 /** A step on the spacing scale, as a compact select: "M · 20" */
 export function SpaceSelect({ value, set, label }: { value: number; set: (px: number) => void; label: string }) {
@@ -101,7 +103,7 @@ export function StylesWindow({ sys, setSys, fonts, colours, auto, focus, onAddFo
       <label className="sw-f"><span className="sr">Typeface</span>
         <select className="sw-in" value={d.font} onChange={(e) => { if (e.target.value === '__add') { onAddFont((role) => setType(edit, { font: role })); return; } const f = fonts.find((x) => x.role === e.target.value); setType(edit, { font: e.target.value, ...(f && f.weights.length && !f.weights.includes(d.weight) ? { weight: f.weights.reduce((a, w) => (Math.abs(w - d.weight) < Math.abs(a - d.weight) ? w : a), f.weights[0]) } : {}) }); }} aria-label="Typeface">
           {fonts.map((f) => <option key={f.role} value={f.role}>{f.name || f.label} ({f.label})</option>)}
-          {!fonts.some((f) => f.role === d.font) ? <option value={d.font}>{d.font}</option> : null}
+          <option value={d.font !== 'lp' && !fonts.some((f) => f.role === d.font) ? d.font : 'lp'}>{LP_FONT_NAME} (platform)</option>
           <option value="__add">Upload a typeface…</option>
         </select></label>
       <div className="sw-2">

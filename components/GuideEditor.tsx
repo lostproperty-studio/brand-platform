@@ -36,6 +36,7 @@ import { clipEls, clipItems, clipboard, copyEls, copyItems, isAuto, kidsOf, move
 import { nodeFor } from '@/components/Collab';
 import { useSpellCheck } from '@/components/SpellCheck';
 import { X } from 'lucide-react';
+import { fromDom, lineHtml, paragraphs } from '@/lib/richText';
 
 export const KINDS: [BlockKind, string][] = [['divider', 'Subsection headline'], ['text', 'Text'], ['columns', 'Auto layout'], ['grid', 'Grid'], ['statement', 'Statement'], ['split', 'Text + image'], ['image', 'Full-width image'], ['media', 'Images'], ['carousel', 'Carousel'], ['swatches', 'Colour swatches'], ['spacer', 'Spacer']];
 export const BOXES: [BoxStyle, string][] = [['none', 'None'], ['corners', 'Corner marks'], ['outline', 'Outline'], ['fill', 'Fill']];
@@ -56,28 +57,32 @@ export function convert(b: Block, kind: BlockKind): Partial<Block> {
 }
 const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const toHtml = (v: string | undefined, multiline: boolean) => (!v ? '' : multiline ? v.split(/\n+/).filter((p) => p.trim()).map((p) => `<p>${esc(p)}</p>`).join('') : esc(v).replace(/\n/g, '<br>'));
-// innerText follows CSS case changes, so read it with them switched off; otherwise UPPERCASE styling would be saved into the words
-const fromEl = (el: HTMLElement, multiline = false) => { el.classList.add('ed-raw'); const t = el.innerText; el.classList.remove('ed-raw'); return multiline ? t.split(/\n+/).map((x) => x.replace(/ /g, ' ').trim()).filter(Boolean).join('\n\n') : tidy(t); };
-const tidy = (t: string) => t.replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-
+/** Text as HTML to edit: paragraphs, soft returns, bold and italic. Text that keeps Figma's paragraph spacing shows its empty lines. */
+const toHtml = (v: string | undefined, multiline: boolean, keepBlank = false) => (!v ? '' : multiline ? paragraphs(v, keepBlank).map((p) => `<p>${p ? lineHtml(p) : '<br>'}</p>`).join('') : lineHtml(v));
 // Text you edit in place, in the brand's own type. Enter ends a headline; in body text, Enter starts a new paragraph.
+// Shift-Enter is a soft return (a new line in the same paragraph, or in a headline); ⌘B and ⌘I set bold and italic.
 function Editable({ value, onSave, tag, className, placeholder, multiline, style, onFocus, on }: { value?: string; onSave: (v: string) => void; tag: string; className: string; placeholder: string; multiline?: boolean; style?: React.CSSProperties; onFocus?: () => void; on?: boolean }) {
   const ref = useRef<HTMLElement>(null);
-  useEffect(() => { const el = ref.current; if (el && document.activeElement !== el) el.innerHTML = toHtml(value, !!multiline); }, [value, multiline]);
+  const keepBlank = /\btl-pgap\b/.test(className);
+  useEffect(() => { const el = ref.current; if (el && document.activeElement !== el) el.innerHTML = toHtml(value, !!multiline, keepBlank); }, [value, multiline, keepBlank]);
   return createElement(tag, {
     ref, className: className + ' ed' + (on ? ' ed-on' : ''), style, onFocus, contentEditable: true, suppressContentEditableWarning: true, 'data-ph': placeholder, spellCheck: false, role: 'textbox', 'aria-label': placeholder, 'aria-multiline': multiline || undefined,
-    onBlur: () => { const el = ref.current; if (!el) return; const v = fromEl(el, !!multiline); if (v !== (value || '').trim()) onSave(v); if (!v) el.innerHTML = ''; },
+    onBlur: () => { const el = ref.current; if (!el) return; const v = fromDom(el, !!multiline); const was = multiline ? paragraphs(value || '', keepBlank).join('\n') : (value || '').trim(); if (v !== was) onSave(v); if (!v) el.innerHTML = ''; },
     onPaste: (e: React.ClipboardEvent) => {
       e.preventDefault(); const t = e.clipboardData.getData('text/plain');
-      // Pasted lines arrive as paragraphs in body text, so they get the same spacing as typed ones
+      // Pasted lines arrive as paragraphs in body text, so they get the same spacing as typed ones; in a headline, as soft returns
       if (multiline && /\n/.test(t)) document.execCommand('insertHTML', false, t.split(/\r?\n+/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join(''));
+      else if (/\n/.test(t)) document.execCommand('insertHTML', false, t.split(/\r?\n+/).map((x) => esc(x.trim())).filter(Boolean).join('<br>'));
       else document.execCommand('insertText', false, t);
     },
     onKeyDown: (e: React.KeyboardEvent) => {
       // Esc stops editing and keeps the words, as in Figma (blurring saves them)
       if (e.key === 'Escape') (e.target as HTMLElement).blur();
       if (e.key === 'Enter' && !multiline && !e.shiftKey) { e.preventDefault(); (e.target as HTMLElement).blur(); }
+      // A soft return: a line break, not a new paragraph
+      if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertLineBreak'); }
+      const cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      if (cmd && !e.altKey && !e.shiftKey && (k === 'b' || k === 'i')) { e.preventDefault(); e.stopPropagation(); document.execCommand('styleWithCSS', false, 'false'); document.execCommand(k === 'b' ? 'bold' : 'italic'); }
     }
   });
 }

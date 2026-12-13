@@ -4,6 +4,7 @@
 // together as a picture (a collage, type set over a photo, a mockup, a cropped image, an example with a cross through
 // it) comes in as one locked image rather than being taken apart. Pure function over the REST node tree.
 
+import { fromSegs, type Seg } from '@/lib/richText';
 import { FIGMA_GRID } from '../grid12';
 import { ownName, ratioOf, type Block, type BlockItem, type FNode, type FrameLook, type ItemEl, type TextStyle, type TextCase, type Visual, type SectionLayout } from './blocks';
 
@@ -14,7 +15,9 @@ type RN = FNode & {
   layoutSizingHorizontal?: 'FIXED' | 'HUG' | 'FILL'; layoutSizingVertical?: 'FIXED' | 'HUG' | 'FILL'; counterAxisAlignItems?: string; primaryAxisAlignItems?: string;
   fills?: { type: string; visible?: boolean; opacity?: number; color?: { r: number; g: number; b: number; a?: number } }[];
   style?: { fontFamily?: string; fontWeight?: number; fontSize?: number; lineHeightPx?: number; letterSpacing?: number; textCase?: string;
-    textAlignHorizontal?: string; textDecoration?: string; textAutoResize?: string; paragraphSpacing?: number; leadingTrim?: string };
+    textAlignHorizontal?: string; textDecoration?: string; textAutoResize?: string; paragraphSpacing?: number; leadingTrim?: string; italic?: boolean };
+  /** Mixed styles in a text: for each character, an id in the table of styles that differ from the text's own (0: none) */
+  characterStyleOverrides?: number[]; styleOverrideTable?: Record<string, { fontWeight?: number; italic?: boolean }>;
 };
 type Box = { x: number; y: number; w: number; h: number };
 type Kind = 'text' | 'stack' | 'card' | 'image' | 'graphic' | 'wrapper' | 'empty';
@@ -46,6 +49,21 @@ const isText = (n: RN) => n.type === 'TEXT' && !!(n.characters || '').replace(PR
 // part of the design and kept; in running text it only set the rag for Figma's typeface, so the words flow on
 const softBreaks = (t: string) => t.split('\n').map((p) => (p.split('\u2028').some((l) => l.trim().length > 55) ? p.replace(/\s*\u2028\s*/g, ' ') : p)).join('\n');
 const words = (n: RN) => softBreaks((n.characters || '').replace(PRIVATE, '')).trim();
+/** A text's words with the bold and italic set on parts of it in Figma, as <b> and <i> */
+function richWords(n: RN): string {
+  const raw = n.characters || '', ov = n.characterStyleOverrides || [], tbl = n.styleOverrideTable || {};
+  const bw = n.style?.fontWeight || 400, bi = !!n.style?.italic;
+  if (!bi && !ov.some((x) => x && tbl[x] && (tbl[x].fontWeight !== undefined || tbl[x].italic !== undefined))) return words(n);
+  const lines: Seg[][] = [[]], seps: string[] = [];
+  for (let k = 0; k < raw.length; k++) {
+    const ch = raw[k];
+    if (ch === '\n' || ch === '\u2028') { seps.push(ch); lines.push([]); continue; }
+    const o = ov[k] ? tbl[ov[k]] : undefined, w = o?.fontWeight ?? bw;
+    lines[lines.length - 1].push({ t: ch, b: w >= 600 && w > bw, i: o?.italic ?? bi });
+  }
+  const text = lines.map((l, k) => (k ? seps[k - 1] : '') + fromSegs(l)).join('');
+  return softBreaks(text.replace(PRIVATE, '')).trim();
+}
 const uid = (s: string) => s.replace(/[^a-z0-9]/gi, '').slice(-12);
 
 /** The visible things inside a node, as the eye sees them: texts, pictures, drawn shapes, filled shapes */
@@ -246,7 +264,7 @@ function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0,
     if (!isText(n) || opts.furniture?.has(words(n))) return out;
     const b = boxOf(n)!;
     // In a frame that hugs its content, text hugs its words too, rather than keeping Figma's width
-    push({ el: { id: 'e' + uid(n.id), kind: 'text', text: words(n) }, style: textStyle(n, opts, hug ? undefined : b.w), gap: gap0, size: n.style?.fontSize });
+    push({ el: { id: 'e' + uid(n.id), kind: 'text', text: richWords(n) }, style: textStyle(n, opts, hug ? undefined : b.w), gap: gap0, size: n.style?.fontSize });
     return out;
   }
   const ks = kids(n).filter((k) => hasContent(k) && !(k.type === 'RECTANGLE' && !hasImage(k)) && (k.type !== 'LINE' || rule(k, n)));
@@ -258,7 +276,7 @@ function partsOf(n: RN, page: Box, opts: FaithfulOpts, itemId: string, gap0 = 0,
       push({ el: { ...fr, look: { ...fr.look, sw: 'fill' } }, gap: gap0 });
       for (const k of ks.filter(isText)) {
         const kb = boxOf(k)!, set = k.layoutSizingHorizontal !== 'HUG' || kb.h > (k.style?.lineHeightPx || (k.style?.fontSize || 16) * 1.3) * 1.5;
-        out.push({ el: { id: 'e' + uid(k.id), kind: 'text', text: words(k), parent: rid }, style: set ? textStyle(k, opts, kb.w) : { ...textStyle(k, opts), sw: 'hug' }, gap: 0, size: k.style?.fontSize });
+        out.push({ el: { id: 'e' + uid(k.id), kind: 'text', text: richWords(k), parent: rid }, style: set ? textStyle(k, opts, kb.w) : { ...textStyle(k, opts), sw: 'hug' }, gap: 0, size: k.style?.fontSize });
       }
       return out;
     }

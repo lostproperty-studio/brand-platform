@@ -1,4 +1,5 @@
 'use client';
+import { fromDom } from '@/lib/richText';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignStartHorizontal, AlignStartVertical, ArrowUpRight, ChevronDown, Hash, Heading as HeadingIc, Upload, BadgeCheck, PanelTop, Calendar, AlignLeft as TextIc, Frame as FrameIc, ImagePlus, MousePointer2, SquarePlus, Trash2, Type as TypeIc, Copy, ChevronRight, Download, Eye, EyeOff, Grid3x3, Keyboard, Link2, Link2Off, Loader2, Redo2, RotateCcw, Rows3, Undo2 } from 'lucide-react';
 import type { Block, Guide } from '@/lib/portal/guide';
@@ -187,11 +188,11 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
     let cancel = false;
     const done = () => {
       node.removeEventListener('blur', done); node.removeEventListener('keydown', key0);
-      const v = node.innerText.replace(/\n{3,}/g, '\n\n').trim();
+      const v = fromDom(node, node.tagName === 'DIV');
       node.contentEditable = 'false'; setSlideRev((n) => n + 1);
       if (!cancel && v !== (masterText(shown, key) || '').trim()) setWords(key, v);
     };
-    const key0 = (e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Escape') { cancel = true; node.blur(); } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) node.blur(); };
+    const key0 = (e: KeyboardEvent) => { e.stopPropagation(); const k = e.key.toLowerCase(); if (e.key === 'Escape') { cancel = true; node.blur(); } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) node.blur(); else if ((e.metaKey || e.ctrlKey) && !e.altKey && (k === 'b' || k === 'i')) { e.preventDefault(); document.execCommand(k === 'b' ? 'bold' : 'italic'); } };
     node.addEventListener('blur', done); node.addEventListener('keydown', key0);
     return true;
   };
@@ -941,7 +942,7 @@ export function PdfStudio({ projectId, client, guide, urls, logos = [], colours,
       <p className="pd2-h">Type styles{Object.keys(cfg.styles).length ? <button type="button" className="pd2-reset" onClick={() => save({ ...cfg, styles: {} })} aria-label="Reset every style to the guide’s" title="Reset every style to the guide’s"><RotateCcw {...I} size={13} /></button> : null}</p>
       <p className="pd2-note">Every word in the deck is set in one of these. Each starts from the guide’s own style at a slide size, and sets that style wherever the guidelines use it.</p>
       <div className="pd2-styles">{STYLE_IDS.map((id) => { const s = styles[id], edited = !!cfg.styles[id]; const fnt = fonts.find((f) => f.role === s.font); return <details key={id} className="pd2-st">
-        <summary><span className="pd2-st-n">{edited ? <span className="pd2-st-ed" aria-label="Changed" /> : null}<b style={{ fontFamily: `var(--font-${s.font}, var(--font))`, fontWeight: s.weight }}>{s.name}</b></span><span className="pd2-st-m">{fnt?.name || s.font} · {s.size}</span></summary>
+        <summary><span className="pd2-st-n">{edited ? <span className="pd2-st-ed" aria-label="Changed" /> : null}<b style={{ fontFamily: `var(--font-${s.font}, var(--font))`, fontWeight: s.weight }}>{s.name}</b></span><span className="pd2-st-m">{fnt?.name || 'KMR Waldenburg'} · {s.size}</span></summary>
         <div className="pd2-st-body">
           <p className="pd2-note">{STYLE_USE[id]}</p>
           <select className="pd2-in" value={s.font} onChange={(e) => setStyle(id, { font: e.target.value })} aria-label={`${s.name} typeface`}>

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { plainText } from '@/lib/richText';
 import sharp from 'sharp';
 import { adminClient } from '@/lib/supabase/server';
 import type { Snapshot } from '@/lib/ai/project';
@@ -47,7 +48,7 @@ export function guideImages(s: Snapshot): Omit<KitImage, 'url'>[] {
   for (const c of s.guide?.chapters || []) {
     let n = 0;
     c.blocks.forEach((b: Block, i) => {
-      const section = b.heading && !isPlaceholder(b.heading) ? b.heading.replace(/\s+/g, ' ').trim() : undefined;
+      const section = b.heading && !isPlaceholder(b.heading) ? plainText(b.heading).replace(/\s+/g, ' ').trim() : undefined;
       const add = (m: BlockMedia | undefined, kind?: KitImage['kind']) => {
         if (!m?.path || seen.has(m.path)) return; seen.add(m.path);
         const caption = m.caption && !isPlaceholder(m.caption) ? m.caption : undefined;
