@@ -6,7 +6,8 @@ import { env } from '@/lib/env';
 import { emailProvider, sendEmail } from '@/lib/email/send';
 import { clientBrand } from '@/lib/email/brand';
 import { clientInviteEmail } from '@/lib/email/templates';
-import { ensureUser, signInUrl } from '@/lib/auth/links';
+import { ensureUser } from '@/lib/auth/links';
+import { inviteUrl } from '@/lib/auth/invite';
 
 export type Member = { user_id: string; email: string | null; role: ClientRole; created_at: string; last_sign_in_at?: string | null };
 export const ROLE_LABEL: Record<ClientRole, string> = { creator: 'Creator', manager: 'Manager', admin: 'Admin' };
@@ -44,7 +45,7 @@ export async function inviteMember(projectId: string, slug: string, email: strin
     const user = await ensureUser(clean);
     await addMember(projectId, user.id, role, clean, invitedBy);
     try {
-      const { url } = await signInUrl(clean, '/p/' + slug);
+      const url = await inviteUrl(user.id, clean, '/p/' + slug);
       const { data: by } = await sb.auth.admin.getUserById(invitedBy);
       const { data: st } = await sb.from('staff').select('name').eq('user_id', invitedBy).maybeSingle();
       await sendEmail({ to: clean, ...clientInviteEmail(await clientBrand(slug), url, ROLE_LABEL[role].toLowerCase() === 'admin' ? 'an admin' : `a ${ROLE_LABEL[role].toLowerCase()}`, (st?.name as string) || by.user?.email || null) });

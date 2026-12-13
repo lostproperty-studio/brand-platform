@@ -8,7 +8,8 @@ import { env } from '@/lib/env';
 import { emailProvider, sendEmail } from '@/lib/email/send';
 import { studioBrand } from '@/lib/email/brand';
 import { studioInviteEmail } from '@/lib/email/templates';
-import { ensureUser, signInUrl } from '@/lib/auth/links';
+import { ensureUser } from '@/lib/auth/links';
+import { inviteUrl } from '@/lib/auth/invite';
 
 // Studio members: everyone at Lost Property who can use the platform. Members create projects, edit content and
 // manage client access; admins also manage the team and the domain.
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
   if (emailProvider()) {
     // The platform's own welcome email, with a link that signs them straight in
     user = user || (await ensureUser(email));
-    try { const { url } = await signInUrl(email, '/studio'); const { data: me } = await sb.from('staff').select('name, email').eq('user_id', st.user.id).maybeSingle(); await sendEmail({ to: email, ...studioInviteEmail(studioBrand(), url, (me?.name as string) || (me?.email as string) || null) }); invited = true; } catch (e) { await noteEmailError('studio invite', e); }
+    try { const url = await inviteUrl(user.id, email, '/studio'); const { data: me } = await sb.from('staff').select('name, email').eq('user_id', st.user.id).maybeSingle(); await sendEmail({ to: email, ...studioInviteEmail(studioBrand(), url, (me?.name as string) || (me?.email as string) || null) }); invited = true; } catch (e) { await noteEmailError('studio invite', e); }
   } else if (!user) {
     const { data, error } = await sb.auth.admin.inviteUserByEmail(email, { redirectTo: `${await appOrigin()}/auth/callback?next=/studio` });
     if (error || !data.user) {
