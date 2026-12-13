@@ -7,6 +7,7 @@ import type { TextCase, TextStyle } from '@/lib/figma/blocks';
 import { TYPE_IDS, type GuideSystem, type TypeId } from '@/lib/guideSystem';
 import type { ToolbarFont } from '@/components/GuideDock';
 import { ScaleSelect, typeLabel } from '@/components/GuideStyles';
+import { LP_FONT_NAME, fontCss } from '@/lib/textStyle';
 
 // Text in the design panel, laid out like Figma's: Typography (style, typeface, weight, size, line height, letter
 // spacing, alignment), Fill and Appearance, with the finer settings (decoration, case, lists, paragraph spacing,
@@ -17,6 +18,8 @@ const I = { size: 15, strokeWidth: 1.75, 'aria-hidden': true } as const;
 const WEIGHT_NAME: Record<number, string> = { 100: 'Thin', 200: 'Extra Light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra Bold', 900: 'Black' };
 const SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64, 72, 80, 96, 112, 128];
 const OVERRIDES: (keyof TextStyle)[] = ['font', 'weight', 'size', 'leading', 'tracking', 'case'];
+/** Choosing a text style applies it whole, as in Figma: the typeface, size and spacing set on this text give way to it */
+const CLEAR = Object.fromEntries(OVERRIDES.map((k) => [k, undefined])) as Partial<TextStyle>;
 
 function Ic<T extends string>({ value, opts, set, label }: { value?: T; opts: [T | undefined, string, React.ReactNode][]; set: (v: T | undefined) => void; label: string }) {
   return <div className="tx-seg" role="radiogroup" aria-label={label}>{opts.map(([v, l, icon]) => <button key={l} type="button" role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => set(v)} aria-label={l} data-tip={l}>{icon}</button>)}</div>;
@@ -52,7 +55,7 @@ export function TypePanel({ style, setStyle, sys, auto, fonts, onAddFont, palett
       <p className="dp-h">Typography<span className="dp-h-x" ref={pickRef} style={{ position: 'relative' }}>
         <button type="button" className="tx-ic" onClick={() => setPick(!pick)} aria-label="Text styles" data-tip="Text styles" aria-expanded={pick}><LayoutGrid {...I} /></button>
         {pick ? <div className="tx-pick" role="listbox" aria-label="Text styles">
-          {TYPE_IDS.map((t) => { const x = sys.type[t]; return <button key={t} type="button" role="option" aria-selected={id === t} className={'tp-opt' + (id === t ? ' on' : '')} onClick={() => { setStyle({ ts: t === auto ? undefined : t }); setPick(false); }}><span className="tp-id">{typeLabel(t)}</span><span className="tp-prev" style={{ fontFamily: `var(--font-${x.font}, inherit)`, fontWeight: x.weight, fontSize: Math.min(20, x.size) }}>{x.name}</span><span className="tp-meta">{x.size}{t === auto ? ' · default' : ''}</span></button>; })}
+          {TYPE_IDS.map((t) => { const x = sys.type[t]; return <button key={t} type="button" role="option" aria-selected={id === t} className={'tp-opt' + (id === t ? ' on' : '')} onClick={() => { setStyle({ ts: t === auto ? undefined : t, ...CLEAR }); setPick(false); }}><span className="tp-id">{typeLabel(t)}</span><span className="tp-prev" style={{ fontFamily: fontCss(x.font), fontWeight: x.weight, fontSize: Math.min(20, x.size) }}>{x.name}</span><span className="tp-meta">{x.size}{t === auto ? ' · default' : ''}</span></button>; })}
           <button type="button" className="tp-edit" onClick={() => { setPick(false); openStyles(id); }}>Edit text styles…</button>
         </div> : null}
       </span></p>
@@ -62,7 +65,7 @@ export function TypePanel({ style, setStyle, sys, auto, fonts, onAddFont, palett
       </div>
       <select className="tx-in" value={eff.font} onChange={(e) => { if (e.target.value === '__add') { onAddFont?.((role) => setStyle({ font: role })); return; } setStyle({ font: e.target.value === base.font ? undefined : e.target.value }); }} aria-label="Typeface">
         {fonts.map((f) => <option key={f.role} value={f.role}>{f.name || f.label}</option>)}
-        {!fonts.some((f) => f.role === eff.font) ? <option value={eff.font}>{eff.font}</option> : null}
+        <option value={eff.font !== 'lp' && !fonts.some((f) => f.role === eff.font) ? eff.font : 'lp'}>{LP_FONT_NAME} (platform)</option>
         {onAddFont ? <option value="__add">Upload a typeface…</option> : null}
       </select>
       <div className="tx-2">
@@ -83,7 +86,7 @@ export function TypePanel({ style, setStyle, sys, auto, fonts, onAddFont, palett
       </div>
       {more ? <div className="tx-more" role="group" aria-label="More type settings">
         <div className="tx-more-top"><strong>Type settings</strong><button type="button" className="tx-ic" onClick={() => setMore(false)} aria-label="Close"><X {...I} /></button></div>
-        <div className="tx-prev" style={{ fontFamily: `var(--font-${eff.font}, inherit)`, fontWeight: eff.weight, letterSpacing: `${eff.tracking}em`, textAlign: style.align || 'left', textDecoration: style.decoration === 'strike' ? 'line-through' : style.decoration ? 'underline' : undefined, textTransform: eff.case === 'upper' ? 'uppercase' : eff.case === 'lower' ? 'lowercase' : eff.case === 'title' ? 'capitalize' : undefined, fontVariantCaps: eff.case === 'smallcaps' ? 'all-small-caps' : undefined }}>Preview</div>
+        <div className="tx-prev" style={{ fontFamily: fontCss(eff.font), fontWeight: eff.weight, letterSpacing: `${eff.tracking}em`, textAlign: style.align || 'left', textDecoration: style.decoration === 'strike' ? 'line-through' : style.decoration ? 'underline' : undefined, textTransform: eff.case === 'upper' ? 'uppercase' : eff.case === 'lower' ? 'lowercase' : eff.case === 'title' ? 'capitalize' : undefined, fontVariantCaps: eff.case === 'smallcaps' ? 'all-small-caps' : undefined }}>Preview</div>
         <div className="tx-row"><span>Alignment</span><Ic value={style.align || 'left'} set={(v) => setStyle({ align: v === 'left' ? undefined : v })} label="Alignment" opts={[['left', 'Left', <AlignLeft key="l" {...I} />], ['center', 'Centre', <AlignCenter key="c" {...I} />], ['right', 'Right', <AlignRight key="r" {...I} />], ['justify', 'Justified', <AlignJustify key="j" {...I} />]]} /></div>
         <div className="tx-row"><span>Decoration</span><Ic value={style.decoration} set={(v) => setStyle({ decoration: v })} label="Decoration" opts={[[undefined, 'None', <Minus key="n" {...I} />], ['underline', 'Underline', <Underline key="u" {...I} />], ['strike', 'Strikethrough', <Strikethrough key="s" {...I} />]]} /></div>
         <div className="tx-row"><span>Case</span><Ic<TextCase> value={style.case ?? base.case} set={(v) => setStyle({ case: v === base.case ? undefined : v })} label="Case" opts={[[undefined, 'As typed', <Minus key="n" {...I} />], ['upper', 'Uppercase', <b key="u">AG</b>], ['lower', 'Lowercase', <b key="l">ag</b>], ['title', 'Title case', <b key="t">Ag</b>], ['smallcaps', 'Small caps', <b key="s" style={{ fontVariantCaps: 'all-small-caps' }}>Ag</b>]]} /></div>

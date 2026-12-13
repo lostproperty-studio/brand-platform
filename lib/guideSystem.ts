@@ -1,4 +1,5 @@
 import type { TextCase } from '@/lib/figma/blocks';
+import { LP_FONT } from '@/lib/textStyle';
 
 // The guide's own design system: a fixed set of text styles and a locked spacing scale, shared by every section of
 // every chapter. They're generated from the guidelines (the type scale on the Assets page, what the AI read in the
@@ -63,7 +64,7 @@ export function defaultSystem({ typeScale, profile, fonts }: { typeScale?: Scale
     // The scale's body is the size nearest 16; above it, the headlines from the top; below it, the caption
     const bi = ts.reduce((best, s, i) => (Math.abs(s.size! - 16) < Math.abs(ts[best].size! - 16) ? i : best), 0);
     const heads = ts.slice(0, bi), small = ts.slice(bi + 1);
-    const put = (id: TypeId, s: ScaleStyle) => { type[id] = { name: s.name || FALLBACK[id].name, font: roleOf(s.family) || FALLBACK[id].font, weight: s.weight || FALLBACK[id].weight, size: Math.round(s.size!), leading: s.lineHeight ? Math.round(s.lineHeight) / 100 : FALLBACK[id].leading, tracking: s.tracking ? s.tracking / 100 : 0 }; };
+    const put = (id: TypeId, s: ScaleStyle) => { type[id] = { name: s.name || FALLBACK[id].name, font: roleOf(s.family) || (s.family && /waldenburg/i.test(s.family) ? 'lp' : FALLBACK[id].font), weight: s.weight || FALLBACK[id].weight, size: Math.round(s.size!), leading: s.lineHeight ? Math.round(s.lineHeight) / 100 : FALLBACK[id].leading, tracking: s.tracking ? s.tracking / 100 : 0 }; };
     put('body', ts[bi]);
     if (small.length) put('caption', small[small.length - 1]);
     if (small.length > 1) put('h6', small[0]);
@@ -82,8 +83,9 @@ export function defaultSystem({ typeScale, profile, fonts }: { typeScale?: Scale
   const w = on(p?.headlineWeight), t = on(p?.headlineTracking), c = on(p?.headlineCase);
   for (const id of ['h1', 'h2', 'h3', 'h4'] as TypeId[]) { if (w && ts.length < 3) type[id].weight = w; if (t !== undefined && ts.length < 3) type[id].tracking = t; if (c && c !== 'sentence') type[id].case = c; }
   // Only roles with a typeface uploaded; otherwise the nearest one that has
+  // With none uploaded, every style is in the platform's own typeface, KMR Waldenburg, and says so
   const roles = new Set((fonts || []).map((f) => f.role));
-  if (roles.size) for (const id of TYPE_IDS) if (!roles.has(type[id].font)) type[id].font = roles.has('body') && !id.startsWith('h') ? 'body' : roles.has('display') ? 'display' : [...roles][0];
+  for (const id of TYPE_IDS) if (type[id].font !== 'lp' && !roles.has(type[id].font)) type[id].font = !roles.size ? 'lp' : roles.has('body') && !id.startsWith('h') ? 'body' : roles.has('display') ? 'display' : [...roles][0];
   return { type, space: { ...SPACE } };
 }
 
@@ -106,7 +108,8 @@ export function spaceRule(prev: string, cur: string, kinds: Record<string, strin
   return 'part';
 }
 
-const fam = (role: string) => `var(--font-${role}, ${role === 'display' ? 'var(--pt-display, inherit)' : role === 'body' ? 'var(--pt-body, inherit)' : 'inherit'})`;
+/** A style's typeface: the brand's for its role, or the platform's own (KMR Waldenburg) when none is uploaded for it */
+const fam = (role: string) => (role === 'lp' ? LP_FONT : `var(--font-${role}, ${role === 'display' ? 'var(--pt-display, var(--font))' : role === 'body' ? 'var(--pt-body, var(--font))' : 'var(--font)'})`);
 const sizeCss = (n: number) => (n <= 18 ? `${n}px` : `clamp(${Math.max(18, Math.round(n * 0.55))}px, ${Math.round((n / 1280) * 1000) / 10}vw, ${n}px)`);
 const caseCss = (c?: TextCase) => (c === 'upper' ? 'uppercase' : c === 'lower' || c === 'sentence' ? 'lowercase' : c === 'title' ? 'capitalize' : 'none');
 /** Where each style applies by default. A text can be given another style in the editor (class ts-<id>). */

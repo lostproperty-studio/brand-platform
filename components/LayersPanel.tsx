@@ -1,4 +1,5 @@
 'use client';
+import { plainText } from '@/lib/richText';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, RectangleHorizontal, Columns3, Eye, EyeOff, Frame, GalleryHorizontal, Image as ImageIcon, LayoutGrid, LayoutPanelTop, MoveVertical, Rows3, Shapes, Type } from 'lucide-react';
@@ -19,7 +20,7 @@ export type LayerDrop = LayerAt & { pos: 'before' | 'after' | 'inside' };
 export type MenuEntry = { label: string; keys?: string; run: () => void; off?: boolean } | null;
 const I = { size: 14, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
-const clip = (s: string, n = 32) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+const clip = (s: string, n = 32) => { const t = plainText(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 export const elName = (e: ItemEl) => ownName(e.name) || (e.kind === 'frame' ? (e.look?.fill?.type === 'image' ? (e.look.fill.media?.video ? 'Video' : 'Image') : isAuto(e.look) ? 'Auto layout' : 'Frame')
   : e.kind === 'image' ? 'Image' : e.kind === 'icon' ? (e.icon?.name || 'Icon').replace(/-/g, ' ') : e.kind === 'spacer' ? `Spacer · ${e.size ?? 32}px` : e.kind === 'button' ? `Button · ${clip(e.text || '')}` : clip(e.text || 'Text'));
 /** A frame's name: one someone gave it, else what it is (an image, an auto layout, a frame) */

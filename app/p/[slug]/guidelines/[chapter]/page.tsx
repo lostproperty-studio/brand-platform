@@ -9,6 +9,7 @@ import { ImageLibrary, ImageNotice, ProtectImages } from '@/components/portal/Im
 import { adminClient } from '@/lib/supabase/server';
 import { PackageCard } from '@/components/portal/PackageCard';
 import { GuideBlock } from '@/components/portal/GuideBlock';
+import { plainText } from '@/lib/richText';
 import { SubNav } from '@/components/portal/SubNav';
 import { Swatch } from '@/components/portal/Swatch';
 import { systemCss, systemFor } from '@/lib/guideSystem';
@@ -37,7 +38,7 @@ export default async function Chapter({ params }: { params: Promise<{ slug: stri
   const urls = await signFrames(c.blocks.flatMap(blockPaths));
   const hasCover = c.blocks[0]?.kind === 'cover' && !c.blocks[0].hidden;
   // Subsections: each divider slide starts one (e.g. Wordmark, Symbol, How to use)
-  const subs = c.blocks.filter((b) => b.kind === 'divider' && !b.hidden && b.heading).map((b) => ({ id: 's-' + b.id.replace(/[^a-z0-9]/gi, '-'), title: b.heading!.replace(/\n/g, ' '), block: b.id }));
+  const subs = c.blocks.filter((b) => b.kind === 'divider' && !b.hidden && b.heading).map((b) => ({ id: 's-' + b.id.replace(/[^a-z0-9]/gi, '-'), title: plainText(b.heading).replace(/\n/g, ' '), block: b.id }));
   // The packages this chapter is about, as in Resources: one card each, one download
   const kind = chapterKind(c);
   const kinds = kind ? PACKS[kind] || [] : [];

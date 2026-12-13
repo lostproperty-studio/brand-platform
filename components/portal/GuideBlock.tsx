@@ -7,6 +7,7 @@ import { spaceRule } from '@/lib/guideSystem';
 import { Carousel } from '@/components/portal/Carousel';
 import { isAuto, kidsOf } from '@/lib/frames';
 import { sectionFill, withoutSectionFill } from '@/lib/grid12';
+import { SOFT, paragraphs, segments } from '@/lib/richText';
 
 // Renders one guideline section as responsive web content. Used by the client portal, and by the studio's visual
 // editor, which passes `edit` so the same layout becomes editable in place.
@@ -55,17 +56,16 @@ export type EditKit = {
   grip?: (i: number, elId: string) => React.ReactNode;
 };
 
-/** A paragraph's words, with its line breaks (Figma's shift-return, kept as the U+2028 line separator) */
-function Lines({ t }: { t: string }) {
-  const ls = t.split('\u2028');
-  return <>{ls.map((l, i) => <Fragment key={i}>{i ? <br /> : null}{l}</Fragment>)}</>;
+/** A paragraph's words: bold, italic and soft returns (Figma's shift-return, kept as the U+2028 line separator) */
+export function Lines({ t }: { t: string }) {
+  return <>{t.split(SOFT).map((l, i) => <Fragment key={i}>{i ? <br /> : null}{segments(l).map((g, k) => (g.b && g.i ? <b key={k}><i>{g.t}</i></b> : g.b ? <b key={k}>{g.t}</b> : g.i ? <i key={k}>{g.t}</i> : <Fragment key={k}>{g.t}</Fragment>))}</Fragment>)}</>;
 }
 
 function Paras({ text, className, style }: { text?: string; className?: string; style?: React.CSSProperties }) {
   if (!text) return null;
-  // Every line is its own paragraph, with paragraph spacing between: text typed, pasted and imported from Figma all
-  // separate paragraphs differently, and they should all look the same
-  return <div className={className} style={style}>{text.split(/\n+/).filter((p) => p.trim()).map((p, i) => <p key={i}><Lines t={p} /></p>)}</div>;
+  // Every line is its own paragraph, with paragraph spacing between. Text that keeps Figma's paragraph spacing also
+  // keeps its empty lines, which is how Figma's files often space paragraphs
+  return <div className={className} style={style}>{paragraphs(text, /\btl-pgap\b/.test(className || '')).map((p, i) => <p key={i}>{p ? <Lines t={p} /> : <br />}</p>)}</div>;
 }
 
 /** A button, filled in its colour (the words pick black or white to read on it) or a text link. In the editor its words
@@ -115,7 +115,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   // The section's parts in the order set in the editor (or the layout's own order), each movable
   // Text placed freely in the section joins its parts; the space before each part can be set
   const XCLS: Record<SectionText['kind'], [El['tag'], string, string]> = { label: ['p', 'gb-eb', 'Label'], heading: ['p', 'gb-h gb-xh', 'Headline'], text: ['div', 'gb-body', 'Write something…'], button: ['p', 'gi-btn-t', 'Button'] };
-  const extraEl = (x: SectionText) => { if (x.kind === 'button') return <div className="gi-btn-el">{drawButton(x, edit?.extraText ? edit.extraText(x, { tag: 'p', className: 'gi-btn-t', placeholder: 'Button', multiline: false, key: `x-${x.id}` }) : undefined, edit?.isSel?.(`x-${x.id}`))}</div>; const [tag, cls, ph] = XCLS[x.kind]; const tp = st(`x-${x.id}`); const el: El = { tag, className: cls + (tp.className ? ' ' + tp.className : ''), placeholder: ph, multiline: x.kind === 'text', style: tp.style, key: `x-${x.id}` }; return edit?.extraText ? edit.extraText(x, el) : !x.text ? null : el.multiline ? <Paras text={x.text} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}>{x.text}</p>; };
+  const extraEl = (x: SectionText) => { if (x.kind === 'button') return <div className="gi-btn-el">{drawButton(x, edit?.extraText ? edit.extraText(x, { tag: 'p', className: 'gi-btn-t', placeholder: 'Button', multiline: false, key: `x-${x.id}` }) : undefined, edit?.isSel?.(`x-${x.id}`))}</div>; const [tag, cls, ph] = XCLS[x.kind]; const tp = st(`x-${x.id}`); const el: El = { tag, className: cls + (tp.className ? ' ' + tp.className : ''), placeholder: ph, multiline: x.kind === 'text', style: tp.style, key: `x-${x.id}` }; return edit?.extraText ? edit.extraText(x, el) : !x.text ? null : el.multiline ? <Paras text={x.text} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}><Lines t={x.text} /></p>; };
   const parts = (def: string[], map: Record<string, React.ReactNode>, pick?: (p: string) => boolean) => {
     const xs = (b.extras || []).map((x) => 'x-' + x.id);
     const all = [...def, ...xs];
@@ -173,7 +173,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   const st = (key: string) => scaledTextProps(b.styles?.[key], b.dw);
   const txt = (field: TextField, value: string | undefined, tag: El['tag'], className0: string, placeholder: string, multiline = false) => {
     const { style, className: tc } = st(field); const className = tc ? `${className0} ${tc}` : className0;
-    return edit ? edit.text(field, value, { tag, className, placeholder, multiline, style, key: field }) : !value ? null : multiline ? <Paras text={value} className={className} style={style} /> : tag === 'p' ? <p className={className} style={style}>{value}</p> : tag === 'span' ? <span className={className} style={style}>{value}</span> : <H className={className} style={style}>{value}</H>;
+    return edit ? edit.text(field, value, { tag, className, placeholder, multiline, style, key: field }) : !value ? null : multiline ? <Paras text={value} className={className} style={style} /> : tag === 'p' ? <p className={className} style={style}><Lines t={value} /></p> : tag === 'span' ? <span className={className} style={style}><Lines t={value} /></span> : <H className={className} style={style}><Lines t={value} /></H>;
   };
   const eyebrow = (cls = 'gb-eb', tag: 'p' | 'span' = 'p') => txt('eyebrow', b.eyebrow, tag, cls, 'Small label');
   const heading = (cls: string) => txt('heading', b.heading, H, cls, 'Headline');
@@ -243,7 +243,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     const cell = (it: BlockItem): React.CSSProperties => ({ gridColumn: `${it.col ? `${it.col} / ` : ''}span ${Math.min(gcols, it.w || 2)}`, gridRow: it.row ? `${line(it.row)} / span ${spanOf(it.h || 1)}` : `span ${it.h || 2}` });
     // Columns run one way: side by side, or stacked as rows. Older sections that wrapped more boxes than columns keep wrapping.
     const flowCls = f.dir === 'col' ? 'col' : f.dir === 'row' || f.wrap === false || items.length <= cols ? 'row' : 'wrap';
-    const itxt = (i: number, f: 'label' | 'heading' | 'body', v: string | undefined, el0: El) => { const key = `${items[i].id}.${f}`; const tp = st(key); const el = { ...el0, style: tp.style, className: tp.className ? `${el0.className} ${tp.className}` : el0.className, key }; return edit?.itemText ? edit.itemText(i, f, v, el) : !v ? null : el.multiline ? <Paras text={v} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}>{v}</p>; };
+    const itxt = (i: number, f: 'label' | 'heading' | 'body', v: string | undefined, el0: El) => { const key = `${items[i].id}.${f}`; const tp = st(key); const el = { ...el0, style: tp.style, className: tp.className ? `${el0.className} ${tp.className}` : el0.className, key }; return edit?.itemText ? edit.itemText(i, f, v, el) : !v ? null : el.multiline ? <Paras text={v} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}><Lines t={v} /></p>; };
     return (
       <section className={'gb gb-items' + asideCls + (b.dw ? ' gb-dw' : '') + (b.g12 ? ' gb-g12' : '') + (fill ? ' gb-slice' : '') + ' ' + tone} style={fill ? { ...boxVars, background: fill.bg, color: b.ink && /^#[0-9A-F]{6}$/i.test(b.ink) ? b.ink : textOn(fill.bg) } : boxVars}>
         {(b.aside ? aside : parts)(['head', 'body', 'items', 'media'], { head: !b.g12 && (edit || b.heading || b.eyebrow) ? head : null, body: !b.g12 && (edit || b.body) ? body('gb-body gb-intro') : null, media: media.length ? mediaEl : null, items: <>
@@ -277,7 +277,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
   if (b.kind === 'carousel') {
     // Hidden frames stay in the editor (faded) but aren't shown to the client
     const items = edit ? b.items || [] : (b.items || []).filter((x) => !x.hidden);
-    const itxt = (i: number, f: ItemField, v: string | undefined, el0: El) => { const key = `${items[i].id}.${f}`; const tp = st(key); const el = { ...el0, style: tp.style, className: tp.className ? `${el0.className} ${tp.className}` : el0.className, key }; return edit?.itemText ? edit.itemText(i, f, v, el) : !v ? null : el.multiline ? <Paras text={v} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}>{v}</p>; };
+    const itxt = (i: number, f: ItemField, v: string | undefined, el0: El) => { const key = `${items[i].id}.${f}`; const tp = st(key); const el = { ...el0, style: tp.style, className: tp.className ? `${el0.className} ${tp.className}` : el0.className, key }; return edit?.itemText ? edit.itemText(i, f, v, el) : !v ? null : el.multiline ? <Paras text={v} className={el.className} style={el.style} /> : <p className={el.className} style={el.style}><Lines t={v} /></p>; };
     const images = b.variant === 'images';
     const addCard = !images && edit?.addItem ? edit.addItem() : null; const sel0 = !!addCard;
     const slides = images
