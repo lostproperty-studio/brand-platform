@@ -6,7 +6,7 @@ import { fillMedia, type FrameLook } from '@/lib/figma/blocks';
 import { spaceRule } from '@/lib/guideSystem';
 import { Carousel } from '@/components/portal/Carousel';
 import { isAuto, kidsOf } from '@/lib/frames';
-import { sectionFill } from '@/lib/grid12';
+import { sectionFill, withoutSectionFill } from '@/lib/grid12';
 
 // Renders one guideline section as responsive web content. Used by the client portal, and by the studio's visual
 // editor, which passes `edit` so the same layout becomes editable in place.
@@ -233,7 +233,7 @@ export function GuideBlock({ b, urls, headingLevel = 2, number, anchor, chapter,
     const items0 = edit ? b.items || [] : (b.items || []).filter((x) => !x.hidden);
     // The frame whose colour the section has taken is drawn without it, and without the padding that kept its words
     // off the colour's edge: the words line up with the page's left edge, like every other section's
-    const items = fill?.from ? items0.map((x) => (x.id === fill.from ? { ...x, pad: undefined, box: x.box === 'fill' ? undefined : x.box, look: x.look ? { ...x.look, fill: undefined, pad: undefined, padX: undefined, padY: undefined, radius: undefined } : x.look } : x)) : items0;
+    const items = withoutSectionFill(items0, fill, b.box);
     const f = b.flow || {};
     const cols = Math.max(1, Math.min(6, b.cols || items.length || 2)), gcols = b.g12 ? 12 : b.gridCols || 6;
     // Placed exactly: each row hugs its content, with Figma's space between rows as rows of their own

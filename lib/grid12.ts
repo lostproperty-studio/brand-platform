@@ -169,16 +169,41 @@ export function drawnItem(what: string, at: { col: number; w: number; row: numbe
   return { id, ...at, slot: 'text', els: [kind === 'button' ? { id: 'e1', kind, text: 'Find out more', variant: 'primary' } : { id: 'e1', kind, text: kind === 'heading' ? 'Headline' : kind === 'label' ? 'Label' : 'Write something…' }] };
 }
 
+/** A colour written as a hex code, made #RRGGBB (short codes widened, any alpha dropped); anything else is no colour */
+const hex6 = (c: string | undefined) => { const m = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec((c || '').trim()); if (!m) return null; const h = m[1].length === 3 ? m[1].replace(/./g, (x) => x + x) : m[1].slice(0, 6); return '#' + h.toUpperCase(); };
+const colourOf = (look: BlockItem['look']) => (look?.fill?.type === 'colour' ? hex6(look.fill.colour) : null);
+
 /** A section on the grid with a fill of its own runs edge to edge across the page, a slice through the scroll, its
- *  words and pictures still on the grid. The fill is the section's colour; a statement whose fill sits on its headline
- *  frame instead (as sections placed on the grid, or brought in from Figma, can have it) takes that frame's colour as
- *  the section's, and the frame is drawn without it. */
-export function sectionFill(b: Block): { bg: string; from?: string } | null {
+ *  words and pictures still on the grid. The fill is the section's colour; a statement whose colour sits on its headline
+ *  frame instead (as sections placed on the grid, or brought in from Figma, can have it: the frame's own fill, the
+ *  section's frame fill, or one coloured frame wrapping all its words) takes that colour as the section's, and the frame
+ *  is drawn without it. */
+export function sectionFill(b: Block): { bg: string; from?: string; el?: string; box?: boolean } | null {
   if (!b.g12) return null;
-  if (b.bg && /^#[0-9a-f]{6}$/i.test(b.bg)) return { bg: b.bg };
-  if (b.layout !== 'statement') return null;
+  const own = hex6(b.bg);
+  if (own) return { bg: own };
   const items = (b.items || []).filter((x) => !x.hidden);
   const it = items.find((x) => x.slot === 'head') || (items.length === 1 ? items[0] : undefined);
-  const f = it?.look?.fill;
-  return it && f?.type === 'colour' && /^#[0-9a-f]{6}$/i.test(f.colour) ? { bg: f.colour, from: it.id } : null;
+  // A statement, or a section that is nothing but one frame of words
+  const wordsOnly = items.length === 1 && !it?.media && !(it?.els || []).some((e) => e.kind === 'image' || (e.look?.fill && e.look.fill.type !== 'colour'));
+  if (!it || (b.layout !== 'statement' && !wordsOnly)) return null;
+  const c = colourOf(it.look);
+  if (c) return { bg: c, from: it.id };
+  const boxed = it.box ? it.box === 'fill' : b.box === 'fill';
+  if (boxed && !it.look?.fill) { const bb = hex6(b.boxBg); if (bb) return { bg: bb, from: it.id, box: true }; }
+  const top = (it.els || []).filter((e) => !e.hidden && !e.parent);
+  if (top.length === 1 && top[0].kind === 'frame') { const fc = colourOf(top[0].look); if (fc) return { bg: fc, from: it.id, el: top[0].id }; }
+  return null;
+}
+
+/** The section's frames with the colour it has taken (see sectionFill) left off the frame it came from, along with the
+ *  padding and corners that kept the words off the colour's edge, so they line up with the page's left edge */
+export function withoutSectionFill(items: BlockItem[], fill: ReturnType<typeof sectionFill>, sectionBox?: string): BlockItem[] {
+  if (!fill?.from) return items;
+  const bare = <L extends BlockItem['look']>(l: L): L => (l ? { ...l, fill: undefined, pad: undefined, padX: undefined, padY: undefined, radius: undefined } : l);
+  return items.map((x) => {
+    if (x.id !== fill.from) return x;
+    if (fill.el) return { ...x, els: (x.els || []).map((e) => (e.id === fill.el ? { ...e, look: bare(e.look) } : e)) };
+    return { ...x, pad: undefined, box: (x.box || sectionBox) === 'fill' ? 'none' : x.box, look: bare(x.look) };
+  });
 }
