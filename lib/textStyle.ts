@@ -4,7 +4,12 @@ import type { TextStyle } from '@/lib/figma/blocks';
 export const LP_FONT = "'KMR Waldenburg', 'Helvetica Neue', Arial, sans-serif";
 export const LP_FONT_NAME = 'KMR Waldenburg';
 /** A text style's typeface as CSS: the brand's for a role, the platform's own when none is uploaded for it */
-export const fontCss = (role: string) => (role === 'lp' ? LP_FONT : `var(--font-${role}, var(--font))`);
+export const fontCss = (role: string) => (role === 'lp' || role === LP_PICK ? LP_FONT : `var(--font-${role}, var(--font))`);
+/** KMR Waldenburg picked for one text in the design panel. (A text's own 'lp' is older: what the Figma import set when
+ *  the brand's typeface wasn't uploaded yet. It isn't a choice, so the text follows its text style's typeface.) */
+export const LP_PICK = 'kmr';
+/** A text's own typeface, if it has one: the import's stand-in doesn't count */
+export const ownFont = (f?: string) => (f && f !== 'lp' ? f : undefined);
 
 const rgba = (hex: string, a: number) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${Math.round(a) / 100})`; };
 
@@ -15,7 +20,7 @@ export function textProps(s?: TextStyle): { style?: React.CSSProperties; classNa
   const color = s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? (s.alpha !== undefined && s.alpha < 100 ? rgba(s.color, s.alpha) : s.color) : s.color;
   const style: React.CSSProperties & Record<string, unknown> = {
     ...(s.size ? { fontSize: s.size } : {}), ...(s.weight ? { fontWeight: s.weight } : {}), ...(color ? { color } : {}),
-    ...(s.font ? { fontFamily: s.font === 'lp' ? LP_FONT : `var(--font-${s.font}, var(--font))` } : {}),
+    ...(ownFont(s.font) ? { fontFamily: fontCss(s.font!) } : {}),
     ...(s.tracking !== undefined ? { letterSpacing: `${s.tracking}em` } : {}),
     ...(s.leading ? { lineHeight: s.leading } : {}),
     ...(s.case === 'upper' ? { textTransform: 'uppercase' } : s.case === 'lower' || s.case === 'sentence' ? { textTransform: 'lowercase' } : s.case === 'title' ? { textTransform: 'capitalize' } : s.case === 'smallcaps' ? { fontVariantCaps: 'all-small-caps', textTransform: 'none' } : {}),
