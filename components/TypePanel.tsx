@@ -7,7 +7,7 @@ import type { TextCase, TextStyle } from '@/lib/figma/blocks';
 import { TYPE_IDS, type GuideSystem, type TypeId } from '@/lib/guideSystem';
 import type { ToolbarFont } from '@/components/GuideDock';
 import { ScaleSelect, typeLabel } from '@/components/GuideStyles';
-import { LP_FONT_NAME, fontCss } from '@/lib/textStyle';
+import { LP_FONT_NAME, LP_PICK, fontCss, ownFont } from '@/lib/textStyle';
 
 // Text in the design panel, laid out like Figma's: Typography (style, typeface, weight, size, line height, letter
 // spacing, alignment), Fill and Appearance, with the finer settings (decoration, case, lists, paragraph spacing,
@@ -35,8 +35,8 @@ export function TypePanel({ style, setStyle, sys, auto, fonts, onAddFont, palett
   const pickRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!pick) return; const off = (e: MouseEvent) => { if (!pickRef.current?.contains(e.target as Node)) setPick(false); }; document.addEventListener('mousedown', off); return () => document.removeEventListener('mousedown', off); }, [pick]);
   const id = style.ts || auto, base = sys.type[id];
-  const eff = { font: style.font || base.font, weight: style.weight || base.weight, size: style.size || base.size, leading: style.leading ?? base.leading, tracking: style.tracking ?? base.tracking, case: style.case ?? base.case };
-  const overridden = OVERRIDES.some((k) => style[k] !== undefined);
+  const eff = { font: ownFont(style.font) || base.font, weight: style.weight || base.weight, size: style.size || base.size, leading: style.leading ?? base.leading, tracking: style.tracking ?? base.tracking, case: style.case ?? base.case };
+  const overridden = OVERRIDES.some((k) => (k === 'font' ? ownFont(style.font) : style[k]) !== undefined);
   const font = fonts.find((f) => f.role === eff.font);
   const weights = font?.weights.length ? font.weights : [300, 400, 500, 600, 700];
   const hex = (style.color || '').replace('#', '').toUpperCase();
@@ -65,7 +65,7 @@ export function TypePanel({ style, setStyle, sys, auto, fonts, onAddFont, palett
       </div>
       <select className="tx-in" value={eff.font} onChange={(e) => { if (e.target.value === '__add') { onAddFont?.((role) => setStyle({ font: role })); return; } setStyle({ font: e.target.value === base.font ? undefined : e.target.value }); }} aria-label="Typeface">
         {fonts.map((f) => <option key={f.role} value={f.role}>{f.name || f.label}</option>)}
-        <option value={eff.font !== 'lp' && !fonts.some((f) => f.role === eff.font) ? eff.font : 'lp'}>{LP_FONT_NAME} (platform)</option>
+        <option value={eff.font === 'lp' ? 'lp' : !fonts.some((f) => f.role === eff.font) && eff.font !== LP_PICK ? eff.font : LP_PICK}>{LP_FONT_NAME} (platform)</option>
         {onAddFont ? <option value="__add">Upload a typeface…</option> : null}
       </select>
       <div className="tx-2">

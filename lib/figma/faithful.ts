@@ -209,7 +209,9 @@ function textStyle(n: RN, opts: FaithfulOpts, w?: number): TextStyle {
   const s = n.style || {}; const f = solidOf(n);
   const size = s.fontSize || 16;
   const alpha = f ? Math.round((f.opacity ?? 1) * (f.color?.a ?? 1) * 100) : 100;
-  const out: TextStyle = { size: r2(size), font: (s.fontFamily && opts.fontRole?.(s.fontFamily)) || 'lp' };
+  // A typeface not uploaded to the project isn't set on the text: it follows its text style's typeface
+  const role = s.fontFamily ? opts.fontRole?.(s.fontFamily) : undefined;
+  const out: TextStyle = { size: r2(size), ...(role ? { font: role } : {}) };
   if (s.fontWeight) out.weight = s.fontWeight;
   if (f?.color) out.color = hexOf(f.color);
   if (alpha < 100) out.alpha = alpha;
