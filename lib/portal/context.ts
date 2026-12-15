@@ -6,7 +6,7 @@ import { buildSnapshot, projectBySlug, publishedSnapshot } from '@/lib/projects/
 import { readFonts, signFontUrls } from '@/lib/projects/fonts';
 import { fontFaceCss, type ProjectFont } from '@/lib/fonts';
 import type { Snapshot } from '@/lib/ai/project';
-import { pickLogo, sidebarChoice, withFigmaLogos } from '@/lib/portal/logo';
+import { pickLogo, sidebarChoice, uploadedLogo, withFigmaLogos } from '@/lib/portal/logo';
 import { avatarSvgs, pickAvatarLogos } from '@/lib/portal/generated';
 import { portalView } from '@/lib/portalVersionServer';
 
@@ -36,8 +36,10 @@ export const portalContext = cache(async (slug: string) => {
   // The sidebar: the studio's chosen full and small logos; the small one falls back to the social avatar
   const pickd = sidebarChoice(p.content);
   const byPath = (path?: string) => (path ? files.find((f) => f.path === path && f.storage_path) : undefined);
-  const fullUrl = (await sign(byPath(pickd.full))) || logoUrl;
-  let miniUrl = await sign(byPath(pickd.mini));
+  // A logo the studio uploaded for the sidebar, from the previews bucket
+  const own = async (v?: string) => { const up = uploadedLogo(v, p.id); return up ? (await signOne('previews', up, 6 * 3600)).data?.signedUrl ?? null : null; };
+  const fullUrl = (await own(pickd.full)) || (await sign(byPath(pickd.full))) || logoUrl;
+  let miniUrl = (await own(pickd.mini)) || (await sign(byPath(pickd.mini)));
   if (!miniUrl) miniUrl = await avatarUrl(files, p.client, snap?.colours || []).catch(() => null);
   // Which portal version this person sees: main, or the beta where this project has it (lib/portalVersionServer.ts)
   const portal = await portalView(p.id, p.slug, preview);

@@ -32,4 +32,7 @@ export function pickLogo<T extends Row>(files: T[]) {
 /** The studio's choice of logos for the portal sidebar: a full logo for the open sidebar and a small one for the
  *  closed sidebar, as kit paths (assets/logo/…). Unset means automatic. */
 export type SidebarLogos = { full?: string; mini?: string };
+/** A sidebar logo the studio uploaded itself (stored as 'up:<path in previews>') rather than a file from the kit.
+ *  Only a file in the project's own folder counts. */
+export const uploadedLogo = (v: string | undefined, projectId: string) => (v?.startsWith('up:') && v.startsWith(`up:${projectId}/`) && !v.includes('..') ? v.slice(3) : undefined);
 export const sidebarChoice = (content: unknown): SidebarLogos => ((content as { sidebar?: SidebarLogos } | null)?.sidebar) || {};
