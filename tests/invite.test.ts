@@ -13,3 +13,8 @@ test('a changed invite is refused', () => {
   assert.equal(readInvite(`${forged}.${sig}`, now), null);
 });
 test('next stays on the platform', () => assert.equal(readInvite(inviteToken('u1', 'a@b.com', 'https://evil.example', now), now)?.n.startsWith('/'), true));
+test('a join email lasts until its invite link expires', () => {
+  const t = inviteToken('u1', 'a@b.com', '/join/abc', now, now + 10 * 864e5);
+  assert.equal(readInvite(t, now + 9 * 864e5)?.n, '/join/abc');
+  assert.equal(readInvite(t, now + 10.1 * 864e5), null);
+});

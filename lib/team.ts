@@ -66,7 +66,7 @@ export async function inviteMember(projectId: string, slug: string, email: strin
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 export type InviteLink = { id: string; role: ClientRole; label: string; expires_at: string | null; max_uses: number | null; uses: number; revoked: boolean; created_at: string };
 
-export async function createInviteLink(projectId: string, role: ClientRole, by: string, opts: { label?: string; days?: number; maxUses?: number }) {
+export async function createInviteLink(projectId: string, role: ClientRole, by: string, opts: { label?: string; days?: number | null; maxUses?: number }) {
   const token = randomBytes(18).toString('base64url');
   const { error } = await adminClient().from('invite_links').insert({ project_id: projectId, role: DB[role], token_hash: hashToken(token), label: opts.label || '', created_by: by, expires_at: opts.days ? new Date(Date.now() + opts.days * 864e5).toISOString() : null, max_uses: opts.maxUses || null });
   if (error) throw error;
@@ -86,5 +86,5 @@ export async function findInvite(token: string) {
   if (data.revoked) return { error: 'This invite link has been turned off.' as const, project: p };
   if (data.expires_at && new Date(data.expires_at) < new Date()) return { error: 'This invite link has expired.' as const, project: p };
   if (data.max_uses && data.uses >= data.max_uses) return { error: 'This invite link has been used the maximum number of times.' as const, project: p };
-  return { link: { id: data.id as string, projectId: data.project_id as string, role: ROLE_OF[data.role as string] || 'creator', uses: data.uses as number }, project: p };
+  return { link: { id: data.id as string, projectId: data.project_id as string, role: ROLE_OF[data.role as string] || 'creator', uses: data.uses as number, expiresAt: (data.expires_at as string | null) || null }, project: p };
 }

@@ -12,8 +12,9 @@ type Claim = { u: string; e: string; n: string; i: number; x: number };
 const key = () => createHmac('sha256', env.supabaseService()).update('lp-invite-v1').digest();
 const sign = (body: string) => createHmac('sha256', key()).update(body).digest('base64url');
 
-export function inviteToken(userId: string, email: string, next: string, now = Date.now()): string {
-  const c: Claim = { u: userId, e: email.trim().toLowerCase(), n: safeNext(next), i: now, x: now + INVITE_DAYS * 864e5 };
+/** until: when it stops working (unset: a week from now) */
+export function inviteToken(userId: string, email: string, next: string, now = Date.now(), until?: number): string {
+  const c: Claim = { u: userId, e: email.trim().toLowerCase(), n: safeNext(next), i: now, x: until ?? now + INVITE_DAYS * 864e5 };
   const body = Buffer.from(JSON.stringify(c)).toString('base64url');
   return `${body}.${sign(body)}`;
 }
@@ -27,7 +28,7 @@ export function readInvite(token: string | undefined, now = Date.now()): Claim |
   try { const c = JSON.parse(Buffer.from(body, 'base64url').toString()) as Claim; return c.x > now && c.u && c.e ? { ...c, n: safeNext(c.n) } : null; } catch { return null; }
 }
 
-export async function inviteUrl(userId: string, email: string, next: string) {
+export async function inviteUrl(userId: string, email: string, next: string, until?: number) {
   const { appOrigin } = await import('@/lib/origin');
-  return `${await appOrigin()}/auth/invite?t=${encodeURIComponent(inviteToken(userId, email, next))}`;
+  return `${await appOrigin()}/auth/invite?t=${encodeURIComponent(inviteToken(userId, email, next, Date.now(), until))}`;
 }

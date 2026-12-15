@@ -8,7 +8,7 @@ import { adminClient, currentUser, userClient } from '@/lib/supabase/server';
 export default async function Invite({ searchParams }: { searchParams: Promise<{ t?: string }> }) {
   const sp = await searchParams;
   const c = readInvite(sp.t);
-  const login = (next: string) => { const portal = next.match(/^\/p\/([^/]+)/)?.[1]; return portal ? `/login/${portal}?next=${encodeURIComponent(next)}` : `/login?next=${encodeURIComponent(next)}`; };
+  const login = (next: string) => { if (next.startsWith('/join/')) return next; const portal = next.match(/^\/p\/([^/]+)/)?.[1]; return portal ? `/login/${portal}?next=${encodeURIComponent(next)}` : `/login?next=${encodeURIComponent(next)}`; };
   const me = await currentUser();
   if (c && me?.id === c.u) redirect(c.n);
 
@@ -36,7 +36,7 @@ export default async function Invite({ searchParams }: { searchParams: Promise<{
     <main className="auth"><div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 340 }}>
       <img src="/lp-logo.svg" alt="Lost Property" width={64} />
       <h1>{used ? 'This invite has been used' : 'This invite has expired'}</h1>
-      <p className="mute">{used ? 'You’ve already signed in with it. Sign in with your email to carry on.' : 'Invites last a week. Sign in with your email, or ask for a new invite.'}</p>
+      <p className="mute">{used ? 'You’ve already signed in with it. Sign in with your email to carry on.' : 'Sign in with your email, or ask for a new invite.'}</p>
       <a className="btn solid" href={login(c?.n || '/')}>Sign in with your email</a>
     </div></main>
   );

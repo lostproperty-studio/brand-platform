@@ -29,8 +29,8 @@ export default async function Verify({ searchParams }: { searchParams: Promise<{
     <main className="auth"><div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 340 }}>
       <img src="/lp-logo.svg" alt="Lost Property" width={64} />
       <h1>That link has expired</h1>
-      <p className="mute">Sign-in links work once, for an hour, and only the newest email’s link works. Ask for a new one and press Continue on the page it opens.</p>
-      <a className="btn solid" href={portal ? `/login/${portal}?next=${encodeURIComponent(next)}` : `/login?next=${encodeURIComponent(next)}`}>Email me a new link</a>
+      <p className="mute">{next.startsWith('/join/') ? 'Your invite is still open. Go back to it and enter your email again for a new link.' : 'Sign-in links work once, for an hour, and only the newest email’s link works. Ask for a new one and press Continue on the page it opens.'}</p>
+      <a className="btn solid" href={next.startsWith('/join/') ? next : portal ? `/login/${portal}?next=${encodeURIComponent(next)}` : `/login?next=${encodeURIComponent(next)}`}>{next.startsWith('/join/') ? 'Back to the invite' : 'Email me a new link'}</a>
     </div></main>
   );
   return (
