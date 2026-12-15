@@ -3,12 +3,15 @@ import { readInvite } from '@/lib/auth/invite';
 import { studioByDomain } from '@/lib/auth/studioDomain';
 import { adminClient, currentUser, userClient } from '@/lib/supabase/server';
 
+// Where to sign in instead, or back to the invite link they came from. At the top level, not inside the page: the
+// Continue action uses it, and an action can't carry a function from the page with it
+const login = (next: string) => { if (next.startsWith('/join/')) return next; const portal = next.match(/^\/p\/([^/]+)/)?.[1]; return portal ? `/login/${portal}?next=${encodeURIComponent(next)}` : `/login?next=${encodeURIComponent(next)}`; };
+
 // An invite from an email: a week to use it, once. Like the sign-in page, it only signs in when the person presses
 // Continue, so email security checks opening the link first don't use it up.
 export default async function Invite({ searchParams }: { searchParams: Promise<{ t?: string }> }) {
   const sp = await searchParams;
   const c = readInvite(sp.t);
-  const login = (next: string) => { if (next.startsWith('/join/')) return next; const portal = next.match(/^\/p\/([^/]+)/)?.[1]; return portal ? `/login/${portal}?next=${encodeURIComponent(next)}` : `/login?next=${encodeURIComponent(next)}`; };
   const me = await currentUser();
   if (c && me?.id === c.u) redirect(c.n);
 
