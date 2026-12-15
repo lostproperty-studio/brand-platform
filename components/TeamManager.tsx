@@ -21,7 +21,7 @@ export function TeamManager({ slug, studio = false }: { slug: string; studio?: b
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>(studio ? 'admin' : 'creator');
   const [linkRole, setLinkRole] = useState<Role>('creator');
-  const [linkDays, setLinkDays] = useState(14);
+  const [linkDays, setLinkDays] = useState<number | null>(14);
   const [newLink, setNewLink] = useState('');
   const [msg, setMsg] = useState('');
   const grantable: Role[] = myRole === 'admin' ? ['creator', 'manager', 'admin'] : ['creator', 'manager'];
@@ -46,10 +46,13 @@ export function TeamManager({ slug, studio = false }: { slug: string; studio?: b
     setNewLink(j.url); setLinks(j.links);
     try { await navigator.clipboard.writeText(j.url); setMsg('Link copied. Anyone with it can join as a ' + LABEL[linkRole] + ' until it expires.'); } catch { setMsg('Copy the link below and share it with your team.'); }
   }
+  const setExpiry = async (id: string, days: number | null) => { const r = await fetch(`/api/p/${slug}/invites`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, days }) }); const j = await r.json().catch(() => ({})); if (r.ok) { setLinks(j.links); setMsg(days ? `That link now expires ${short(new Date(Date.now() + days * 864e5).toISOString())}.` : 'That link no longer expires.'); } else setMsg(j.error || 'Couldn’t change it.'); };
   const revoke = async (id: string) => { const r = await fetch(`/api/p/${slug}/invites?id=${id}`, { method: 'DELETE' }); if (r.ok) setLinks((await r.json()).links); };
   const patch = async (userId: string, r: Role) => { const res = await fetch(`/api/p/${slug}/team`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId, role: r }) }); const j = await res.json().catch(() => ({})); if (res.ok) setMembers(j.members); else setMsg(j.error || 'Couldn’t change that.'); };
   const remove = async (m: Member) => { if (!confirm(`Remove ${m.email}? Their saved work is kept in case they’re added again.`)) return; const res = await fetch(`/api/p/${slug}/team?userId=${m.user_id}`, { method: 'DELETE' }); const j = await res.json().catch(() => ({})); if (res.ok) setMembers(j.members); else setMsg(j.error || 'Couldn’t remove them.'); };
-  const active = links.filter((l) => !l.revoked && (!l.expires_at || new Date(l.expires_at) > new Date()) && (!l.max_uses || l.uses < l.max_uses));
+  // Links that are on, including expired ones, which can be given a new expiry
+  const active = links.filter((l) => !l.revoked && (!l.max_uses || l.uses < l.max_uses));
+  const gone = (l: Link) => !!l.expires_at && new Date(l.expires_at) <= new Date();
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -72,11 +75,11 @@ export function TeamManager({ slug, studio = false }: { slug: string; studio?: b
           <label className="sr" htmlFor="tl-role">Role for people who join with the link</label>
           <select id="tl-role" className="in" style={{ width: 'auto' }} value={linkRole} onChange={(e) => setLinkRole(e.target.value as Role)}>{grantable.map((r) => <option key={r} value={r}>Join as {LABEL[r]}</option>)}</select>
           <label className="sr" htmlFor="tl-days">Expires</label>
-          <select id="tl-days" className="in" style={{ width: 'auto' }} value={linkDays} onChange={(e) => setLinkDays(Number(e.target.value))}><option value={1}>Expires in 1 day</option><option value={7}>Expires in 7 days</option><option value={14}>Expires in 14 days</option><option value={30}>Expires in 30 days</option></select>
+          <select id="tl-days" className="in" style={{ width: 'auto' }} value={linkDays ?? 0} onChange={(e) => setLinkDays(Number(e.target.value) || null)}><option value={1}>Expires in 1 day</option><option value={7}>Expires in 7 days</option><option value={14}>Expires in 14 days</option><option value={30}>Expires in 30 days</option><option value={90}>Expires in 90 days</option><option value={0}>Never expires</option></select>
           <button className="btn solid" onClick={makeLink}>Create and copy link</button>
         </div>
         {newLink ? <input className="in" readOnly value={newLink} onFocus={(e) => e.target.select()} aria-label="Invite link" /> : null}
-        {active.length ? <div className="tm-list">{active.map((l) => <div key={l.id} className="tm-row"><div style={{ flex: 1 }}><p style={{ margin: 0 }}>{LABEL[l.role]} link</p><p className="mute" style={{ margin: 0 }}>Made {short(l.created_at)} · {l.uses} joined{l.expires_at ? ` · expires ${short(l.expires_at)}` : ''}</p></div><button className="btn" onClick={() => revoke(l.id)}>Turn off</button></div>)}</div> : null}
+        {active.length ? <div className="tm-list">{active.map((l) => <div key={l.id} className="tm-row"><div style={{ flex: 1 }}><p style={{ margin: 0 }}>{LABEL[l.role]} link</p><p className="mute" style={{ margin: 0 }}>Made {short(l.created_at)} · {l.uses} joined{l.expires_at ? (gone(l) ? ` · expired ${short(l.expires_at)}` : ` · expires ${short(l.expires_at)}`) : ' · never expires'}</p></div><label className="sr" htmlFor={'tl-x-' + l.id}>Change when it expires</label><select id={'tl-x-' + l.id} className="in" style={{ width: 'auto' }} value="" onChange={(e) => e.target.value && setExpiry(l.id, Number(e.target.value) || null)}><option value="" disabled>Change expiry</option><option value={1}>1 day from today</option><option value={7}>7 days from today</option><option value={14}>14 days from today</option><option value={30}>30 days from today</option><option value={90}>90 days from today</option><option value={-1}>Never expires</option></select><button className="btn" onClick={() => revoke(l.id)}>Turn off</button></div>)}</div> : null}
       </div>
 
       {msg ? <p role="status" style={{ margin: 0 }}>{msg}</p> : null}

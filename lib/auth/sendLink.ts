@@ -8,8 +8,10 @@ import { userClient } from '@/lib/supabase/server';
 import { env } from '@/lib/env';
 import { emailProvider, sendEmail } from '@/lib/email/send';
 import { clientBrand, studioBrand } from '@/lib/email/brand';
-import { signInEmail } from '@/lib/email/templates';
-import { signInUrl } from '@/lib/auth/links';
+import { joinEmail, signInEmail } from '@/lib/email/templates';
+import { ensureUser, signInUrl } from '@/lib/auth/links';
+import { inviteUrl } from '@/lib/auth/invite';
+import { findInvite } from '@/lib/team';
 import { mayGetLink } from '@/lib/auth/allowed';
 import { clearEmailError, noteEmailError } from '@/lib/email/status';
 
@@ -36,9 +38,18 @@ export async function sendSignInLink(form: FormData) {
   let sent = false;
   if (emailProvider()) {
     try {
-      const { url, code } = await signInUrl(email, next);
       const b = slug ? await clientBrand(slug) : studioBrand();
-      await sendEmail({ to: email, ...signInEmail(b, url, code) });
+      // Joining from a shared invite link: the email lasts as long as the invite link does (30 days at most), not an hour
+      const join = next.match(/^\/join\/([^/?#]+)$/)?.[1];
+      const inv = join ? await findInvite(join) : null;
+      if (inv && 'link' in inv && inv.link) {
+        const until = Math.min(inv.link.expiresAt ? Date.parse(inv.link.expiresAt) : Infinity, Date.now() + 30 * 864e5);
+        const user = await ensureUser(email);
+        await sendEmail({ to: email, ...joinEmail(b, await inviteUrl(user.id, email, next, until), new Date(until)) });
+      } else {
+        const { url, code } = await signInUrl(email, next);
+        await sendEmail({ to: email, ...signInEmail(b, url, code) });
+      }
       sent = true; await clearEmailError();
     } catch (e) { await noteEmailError('sign-in', e); }
   }

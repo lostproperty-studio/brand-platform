@@ -42,13 +42,23 @@ export const signInEmail = (b: EmailBrand, url: string, code?: string) => render
   note: 'The link works once and expires in an hour. If you didn’t ask to sign in, you can ignore this email.'
 });
 
+/** Signing in to join from a shared invite link: the email works until the invite link itself expires */
+export const joinEmail = (b: EmailBrand, url: string, until: Date) => { const d = until.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }); return render(b, {
+  subject: b.kind === 'client' ? `Join the ${b.name} brand hub` : 'Join Brand Platform',
+  preheader: `Your link to join. It works once, until ${d}.`,
+  heading: b.kind === 'client' ? `Join the ${b.name} brand hub` : 'Join Brand Platform',
+  lines: ['Here’s your link to finish joining. No password needed.'],
+  button: { label: 'Join', url },
+  note: `The link works once, until ${d}. After that, sign in with this email address any time.`
+}); };
+
 export const clientInviteEmail = (b: EmailBrand, url: string, role: string, by?: string | null) => render(b, {
   subject: `You’re invited to the ${b.name} brand hub`,
   preheader: `Everything you need to use the ${b.name} brand, in one place.`,
   heading: `You’re invited to the ${b.name} brand hub`,
   lines: [`${by ? `${by} has given you` : 'You’ve been given'} access to the ${b.name} brand hub: the guidelines, logos and files, and tools for making things on brand.`, `You’ve joined as ${role}.`],
   button: { label: 'Open the brand hub', url },
-  note: 'This link signs you in once and works for an hour. After that, sign in with this email address any time.'
+  note: 'This invite works once, for a week. After that, sign in with this email address any time.'
 });
 
 export const studioInviteEmail = (b: EmailBrand, url: string, by?: string | null) => render(b, {
@@ -57,7 +67,7 @@ export const studioInviteEmail = (b: EmailBrand, url: string, by?: string | null
   heading: 'Welcome to Brand Platform',
   lines: [`${by ? `${by} has added you` : 'You’ve been added'} to Lost Property’s Brand Platform, where the studio builds and runs its clients’ brand hubs.`],
   button: { label: 'Sign in', url },
-  note: 'This link signs you in once. After that, sign in with this email address any time.'
+  note: 'This invite works once, for a week. After that, sign in with this email address any time.'
 });
 
 export const requestUpdateEmail = (b: EmailBrand, url: string, title: string, status: string, reply?: string) => render(b, {

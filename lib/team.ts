@@ -6,7 +6,8 @@ import { env } from '@/lib/env';
 import { emailProvider, sendEmail } from '@/lib/email/send';
 import { clientBrand } from '@/lib/email/brand';
 import { clientInviteEmail } from '@/lib/email/templates';
-import { ensureUser, signInUrl } from '@/lib/auth/links';
+import { ensureUser } from '@/lib/auth/links';
+import { inviteUrl } from '@/lib/auth/invite';
 
 export type Member = { user_id: string; email: string | null; role: ClientRole; created_at: string; last_sign_in_at?: string | null };
 export const ROLE_LABEL: Record<ClientRole, string> = { creator: 'Creator', manager: 'Manager', admin: 'Admin' };
@@ -44,7 +45,7 @@ export async function inviteMember(projectId: string, slug: string, email: strin
     const user = await ensureUser(clean);
     await addMember(projectId, user.id, role, clean, invitedBy);
     try {
-      const { url } = await signInUrl(clean, '/p/' + slug);
+      const url = await inviteUrl(user.id, clean, '/p/' + slug);
       const { data: by } = await sb.auth.admin.getUserById(invitedBy);
       const { data: st } = await sb.from('staff').select('name').eq('user_id', invitedBy).maybeSingle();
       await sendEmail({ to: clean, ...clientInviteEmail(await clientBrand(slug), url, ROLE_LABEL[role].toLowerCase() === 'admin' ? 'an admin' : `a ${ROLE_LABEL[role].toLowerCase()}`, (st?.name as string) || by.user?.email || null) });
@@ -65,7 +66,7 @@ export async function inviteMember(projectId: string, slug: string, email: strin
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 export type InviteLink = { id: string; role: ClientRole; label: string; expires_at: string | null; max_uses: number | null; uses: number; revoked: boolean; created_at: string };
 
-export async function createInviteLink(projectId: string, role: ClientRole, by: string, opts: { label?: string; days?: number; maxUses?: number }) {
+export async function createInviteLink(projectId: string, role: ClientRole, by: string, opts: { label?: string; days?: number | null; maxUses?: number }) {
   const token = randomBytes(18).toString('base64url');
   const { error } = await adminClient().from('invite_links').insert({ project_id: projectId, role: DB[role], token_hash: hashToken(token), label: opts.label || '', created_by: by, expires_at: opts.days ? new Date(Date.now() + opts.days * 864e5).toISOString() : null, max_uses: opts.maxUses || null });
   if (error) throw error;
@@ -85,5 +86,5 @@ export async function findInvite(token: string) {
   if (data.revoked) return { error: 'This invite link has been turned off.' as const, project: p };
   if (data.expires_at && new Date(data.expires_at) < new Date()) return { error: 'This invite link has expired.' as const, project: p };
   if (data.max_uses && data.uses >= data.max_uses) return { error: 'This invite link has been used the maximum number of times.' as const, project: p };
-  return { link: { id: data.id as string, projectId: data.project_id as string, role: ROLE_OF[data.role as string] || 'creator', uses: data.uses as number }, project: p };
+  return { link: { id: data.id as string, projectId: data.project_id as string, role: ROLE_OF[data.role as string] || 'creator', uses: data.uses as number, expiresAt: (data.expires_at as string | null) || null }, project: p };
 }
