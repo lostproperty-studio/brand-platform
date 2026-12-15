@@ -36,6 +36,7 @@ import { clipEls, clipItems, clipboard, copyEls, copyItems, isAuto, kidsOf, move
 import { nodeFor } from '@/components/Collab';
 import { useSpellCheck } from '@/components/SpellCheck';
 import { X } from 'lucide-react';
+import { LabsNotice, type LabsStages } from '@/components/LabsNotice';
 import { fromDom, lineHtml, paragraphs } from '@/lib/richText';
 
 export const KINDS: [BlockKind, string][] = [['divider', 'Subsection headline'], ['text', 'Text'], ['columns', 'Auto layout'], ['grid', 'Grid'], ['statement', 'Statement'], ['split', 'Text + image'], ['image', 'Full-width image'], ['media', 'Images'], ['carousel', 'Carousel'], ['swatches', 'Colour swatches'], ['spacer', 'Spacer']];
@@ -96,7 +97,7 @@ const secNo = (blocks: Block[], b: Block) => (b.hidden ? '–' : String(blocks.f
 /** Pictures in frames, everywhere, as frames filled with the picture */
 const unify = (g: Guide | null): Guide | null => { if (!g) return g; let changed = false; const chapters = g.chapters.map((c) => { const blocks = c.blocks.map((b) => { const n = unifyImages(b); if (n !== b) changed = true; return n; }); return blocks.some((b, k) => b !== c.blocks[k]) ? { ...c, blocks } : c; }); return changed ? { ...g, chapters } : g; };
 
-export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, fontCss, fonts: initialFonts = [], tier, colours = [], logoUrl = null, home, me = null, textGroups = false, grid12 = false, lpType = false }: { /** Labs: body text, captions and labels in the platform's typeface, the brand's for headlines */ lpType?: boolean; /** Labs: texts grouped in auto layout frames (⌘G) */ textGroups?: boolean; /** Labs: new layouts placed on the 12-column grid */ grid12?: boolean; me?: Me | null; home?: HomeData; projectId: string; slug: string; guide: Guide | null; content: Record<string, unknown>; thumbs: Record<string, string>; fontCss: string; fonts?: ProjectFont[]; tier?: Tier; colours?: { name: string; hex: string }[]; logoUrl?: string | null }) {
+export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, fontCss, fonts: initialFonts = [], tier, colours = [], logoUrl = null, home, me = null, textGroups = false, grid12 = false, lpType = false, labs }: { /** Which Labs features the client sees, to warn when a chapter uses one they don't */ labs?: LabsStages; /** Labs: body text, captions and labels in the platform's typeface, the brand's for headlines */ lpType?: boolean; /** Labs: texts grouped in auto layout frames (⌘G) */ textGroups?: boolean; /** Labs: new layouts placed on the 12-column grid */ grid12?: boolean; me?: Me | null; home?: HomeData; projectId: string; slug: string; guide: Guide | null; content: Record<string, unknown>; thumbs: Record<string, string>; fontCss: string; fonts?: ProjectFont[]; tier?: Tier; colours?: { name: string; hex: string }[]; logoUrl?: string | null }) {
   // Typefaces: only those uploaded to the project. A new one uploaded from the toolbar is loaded straight away.
   const [fonts, setFonts] = useState(initialFonts);
   const [liveFontCss, setLiveFontCss] = useState('');
@@ -1406,6 +1407,7 @@ export function GuideEditor({ projectId, slug, guide: initial, content, thumbs, 
                 </div>
               </div>
           </section>
+          {labs && ch ? <LabsNotice key={ch.id} projectId={projectId} blocks={ch.blocks} labs={labs} /> : null}
           <div className={'ve-canvas pt' + (lpType ? ' lp-type' : '') + (tool ? ' ve-adding' : '')} onContextMenu={(e) => {
             // Right-click on the page: the same menu as the layers', for what's under the pointer (text being typed keeps the browser's own)
             const tg = e.target as HTMLElement; const ws = window.getSelection(); if (tool || (tg.isContentEditable && ws && !ws.isCollapsed && tg.contains(ws.anchorNode))) return;
