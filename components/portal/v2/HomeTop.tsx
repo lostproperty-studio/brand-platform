@@ -9,7 +9,7 @@ import type { AppKey } from '@/lib/portalVersion';
 
 // Portal v2 home, top: a greeting for the time of day in the brand's voice, the Ask bar, and the apps.
 // The Ask bar hands the question to Ask (the dock at the bottom of every page), which answers in place.
-export function HomeTop({ slug, client, firstName, greetings, apps, studio }: { slug: string; client: string; firstName: string; greetings?: GreetingSet; apps: { key: AppKey; name: string; ready: boolean; teaser?: string }[]; studio: boolean }) {
+export function HomeTop({ slug, client, firstName, greetings, apps, studio, aiOff, canConnect }: { slug: string; client: string; firstName: string; greetings?: GreetingSet; apps: { key: AppKey; name: string; ready: boolean; teaser?: string }[]; studio: boolean; aiOff?: boolean; canConnect?: boolean }) {
   const [line, setLine] = useState<[string, string] | null>(null);
   const [set, setSet] = useState<GreetingSet | undefined>(greetings);
   const [busy, setBusy] = useState(false);
@@ -27,7 +27,7 @@ export function HomeTop({ slug, client, firstName, greetings, apps, studio }: { 
     <p className="h2-hello mute">{line?.[0] || ' '}</p>
     <h1 className="h2-head">{line?.[1] || ' '}</h1>
     {studio && !greetings ? <p className="h2-studio">{busy ? <><Loader2 size={13} className="spin" aria-hidden />Writing greetings in the {client} voice…</> : <button type="button" onClick={write}><Sparkles size={13} aria-hidden />Write greetings in the {client} voice</button>}{err ? <span role="alert"> {err}</span> : null}<span className="mute"> · Studio only</span></p> : null}
-    <AskBar />
+    <AskBar off={aiOff} slug={slug} canConnect={canConnect} />
     <nav className="h2-apps" aria-label="Apps">
       {apps.map((a) => a.ready
         ? <Link key={a.key} href={`/p/${slug}/${a.key}`} className="h2-app"><span className="h2-app-tile"><AppIcon app={a.key} size={34} play /></span><span>{a.name}</span></Link>
