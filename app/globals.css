@@ -6282,3 +6282,15 @@ body.ve-tool .gb-g12 .gb-grid { min-height: calc(var(--row) * 3 + var(--gap) * 2
    --pt-display themselves) and in live examples (which use --font-<role> directly) */
 .pt.lp-type, .lp-type .pt { font-family: var(--font); }
 .lp-type :is(.gi-btn, .gi .gi-btn) { font-family: var(--font); }
+
+/* Home Ask bar before the client's AI is connected: looks off, opens a note pointing to Settings */
+.h2-ask-off { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; max-width: 760px; margin-top: 28px; padding: 8px 8px 8px 18px; border-radius: 999px; background: #f6f6f6; box-shadow: 0 0 0 1px var(--line); cursor: pointer; text-align: left; }
+.h2-ask-off:hover { box-shadow: 0 0 0 1px #000; }
+.h2-ask-off:focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+.h2-ask-off .ak-mark { opacity: .45; }
+.h2-ask-ph { flex: 1; min-width: 0; height: 36px; line-height: 36px; font-size: 15px; color: var(--mute, #8a8a8a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h2-ask-go { flex: none; width: 36px; height: 36px; border-radius: 999px; background: #000; color: #fff; display: inline-flex; align-items: center; justify-content: center; opacity: .2; }
+.h2-ask-note { text-align: center; }
+.h2-ask-prov { list-style: none; margin: 18px 0 20px; padding: 0; border-top: 1px solid var(--line); text-align: left; }
+.h2-ask-prov li { display: flex; justify-content: space-between; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.h2-ask-cta { display: inline-flex; justify-content: center; width: 100%; margin-bottom: 8px; }
